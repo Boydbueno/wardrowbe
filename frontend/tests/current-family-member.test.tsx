@@ -81,7 +81,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mockFamily(family)
   vi.mocked(useUpdateFamily).mockReturnValue({
-    mutate: vi.fn(),
+    mutateAsync: vi.fn().mockResolvedValue(family),
     isPending: false,
   } as unknown as ReturnType<typeof useUpdateFamily>)
   vi.mocked(useFamilyOutfits).mockReturnValue({
@@ -191,7 +191,6 @@ describe('inviting a member', () => {
   })
 })
 
-
 describe('family feed setting', () => {
   it('lets an admin change the setting beside the feed link', () => {
     mockProfile(profileOfAdmin)
@@ -203,7 +202,7 @@ describe('family feed setting', () => {
 
     fireEvent.click(toggle)
 
-    expect(useUpdateFamily().mutate).toHaveBeenCalledWith({ family_feed_enabled: false })
+    expect(useUpdateFamily().mutateAsync).toHaveBeenCalledWith({ family_feed_enabled: false })
   })
 
   it('keeps the switch available to admins when the feed is off', () => {
@@ -217,7 +216,19 @@ describe('family feed setting', () => {
 
     fireEvent.click(toggle)
 
-    expect(useUpdateFamily().mutate).toHaveBeenCalledWith({ family_feed_enabled: true })
+    expect(useUpdateFamily().mutateAsync).toHaveBeenCalledWith({ family_feed_enabled: true })
+  })
+
+  it('reports a failed update and keeps the saved setting', async () => {
+    mockProfile(profileOfAdmin)
+    vi.mocked(useUpdateFamily().mutateAsync).mockRejectedValueOnce(new Error())
+    renderPage(FamilyPage)
+
+    const toggle = screen.getByRole('switch', { name: 'familyOutfits.enableFeed' })
+    fireEvent.click(toggle)
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('default'))
+    expect(toggle).toBeChecked()
   })
 
   it.each([true, false])('hides the admin switch from members when the feed is %s', (enabled) => {

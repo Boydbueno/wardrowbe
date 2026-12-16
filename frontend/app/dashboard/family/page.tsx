@@ -287,6 +287,14 @@ function FamilyView() {
     }
   };
 
+  const handleUpdateFeed = async (enabled: boolean) => {
+    try {
+      await updateFamily.mutateAsync({ family_feed_enabled: enabled });
+    } catch (error) {
+      toast.error(describeError(error));
+    }
+  };
+
   const getInitials = (name: string) => {
     return name
       .split(' ')
@@ -600,7 +608,7 @@ function FamilyView() {
                   id="family-feed-enabled"
                   checked={family.family_feed_enabled}
                   disabled={updateFamily.isPending}
-                  onCheckedChange={(enabled) => updateFamily.mutate({ family_feed_enabled: enabled })}
+                  onCheckedChange={handleUpdateFeed}
                 />
               </div>
             )}

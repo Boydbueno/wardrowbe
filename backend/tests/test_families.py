@@ -142,9 +142,10 @@ async def test_family_admin_can_toggle_feed_and_member_access(
     assert response.json()["error_code"] == "FAMILY_ADMIN_REQUIRED"
 
     response = await client.patch(
-        family_url, json={"family_feed_enabled": False}, headers=auth_headers
+        family_url, json={"name": None, "family_feed_enabled": False}, headers=auth_headers
     )
     assert response.status_code == 200
+    assert response.json()["name"] == "Household"
     assert response.json()["family_feed_enabled"] is False
     assert family.settings == {"other_setting": True, "family_feed_enabled": False}
     response = await client.get(family_url, headers=member_headers)
@@ -167,7 +168,11 @@ async def test_family_admin_can_toggle_feed_and_member_access(
     assert (await client.get(outfits_url, headers=auth_headers)).status_code == 200
     assert (await client.get(f"{outfits_url}/{outfit.id}", headers=auth_headers)).status_code == 200
 
-    response = await client.patch(family_url, json={"name": "Renamed"}, headers=auth_headers)
+    response = await client.patch(
+        family_url, json={"name": "Renamed", "family_feed_enabled": None}, headers=auth_headers
+    )
+    assert response.status_code == 200
+    assert response.json()["name"] == "Renamed"
     assert response.json()["family_feed_enabled"] is False
     response = await client.patch(
         family_url, json={"family_feed_enabled": True}, headers=auth_headers

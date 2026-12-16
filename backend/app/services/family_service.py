@@ -86,7 +86,7 @@ class FamilyService:
         return family
 
     async def update(self, family: Family, family_data: FamilyUpdate) -> Family:
-        update_data = family_data.model_dump(exclude_unset=True)
+        update_data = family_data.model_dump(exclude_none=True)
         feed_enabled = update_data.pop("family_feed_enabled", None)
         if feed_enabled is not None:
             family.settings = {**family.settings, "family_feed_enabled": feed_enabled}
