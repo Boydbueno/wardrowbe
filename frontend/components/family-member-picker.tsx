@@ -12,7 +12,7 @@ export function FamilyMemberPicker({
   selectFamilyMember,
 }: ReturnType<typeof useFamilyBrowse>) {
   const t = useTranslations('family.browsing');
-  if (!familyMembers) return null;
+  if (!familyMembers?.length) return null;
 
   return (
     <Select

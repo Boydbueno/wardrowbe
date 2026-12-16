@@ -262,7 +262,7 @@ describe('family browsing setting', () => {
     expect(toggle).not.toBeChecked()
     fireEvent.click(toggle)
 
-    expect(useUpdateFamily().mutate).toHaveBeenCalledWith({ family_browsing_enabled: true })
+    expect(useUpdateFamily().mutateAsync).toHaveBeenCalledWith({ family_browsing_enabled: true })
   })
 
   it('hides the browsing switch from other members', () => {

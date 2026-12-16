@@ -372,6 +372,8 @@ def outfit_to_response(
     outfit: Outfit,
     wore_instead_items_map: dict[str, list[WoreInsteadItem]] | None = None,
     is_starter_suggestion: bool = False,
+    *,
+    include_family_ratings: bool = True,
 ) -> OutfitResponse:
     items = []
     for outfit_item in sorted(outfit.items, key=lambda x: x.position):
@@ -413,7 +415,7 @@ def outfit_to_response(
     family_ratings_list = None
     family_rating_average = None
     family_rating_count = None
-    if hasattr(outfit, "family_ratings") and outfit.family_ratings:
+    if include_family_ratings and getattr(outfit, "family_ratings", None):
         family_ratings_list = [
             FamilyRatingResponse(
                 id=r.id,
@@ -647,6 +649,7 @@ async def list_outfits(
 ) -> OutfitListResponse:
     service = OutfitService(db)
 
+    browsing = browse_family_member_id is not None and family_member_id is None
     target_user_id = current_user.id
     if family_member_id is not None:
         target_user_id = await service.verify_family_access(current_user, family_member_id)
@@ -687,7 +690,7 @@ async def list_outfits(
     wear_stats = await service.get_wear_stats(o.id for o in outfits)
 
     outfit_responses = [
-        outfit_to_response(o, wore_instead_map).model_copy(
+        outfit_to_response(o, wore_instead_map, include_family_ratings=not browsing).model_copy(
             update={
                 "wear_count": wear_stats[o.id].count,
                 "last_worn_at": wear_stats[o.id].last_worn_at,

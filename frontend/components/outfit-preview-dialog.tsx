@@ -59,8 +59,8 @@ export function OutfitPreviewDialog({ outfit, open, onClose, isOwner = true, rea
   const rotateImage = useRotateImage();
   const { data: family } = useFamily();
   const { member: currentMember } = useCurrentFamilyMember(family);
-  const showFamilyRatings = !!family?.family_feed_enabled && !!currentMember;
-  const canRate = showFamilyRatings && !isOwner && !readOnly;
+  const showFamilyRatings = !readOnly && !!family?.family_feed_enabled && !!currentMember;
+  const canRate = showFamilyRatings && !isOwner;
   const myRating = outfit.family_ratings?.find((r) => r.user_id === currentMember?.id);
 
   const currentItem = items[currentIndex];

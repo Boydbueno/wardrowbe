@@ -5,12 +5,14 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.auth import create_access_token
 from app.config import Settings
 from app.models import ClothingItem, Family, Outfit, User
 from app.models.outfit import OutfitItem, OutfitSource, OutfitStatus
+from app.schemas.family import FamilyUpdate
+from app.services.family_service import FamilyService
 from app.services.notification_providers import EmailProvider
 from tests.identity_helpers import add_users_with_identities
 
@@ -257,6 +259,11 @@ async def test_family_browsing_is_opt_in_read_only_and_independent_of_feed(
     assert response.status_code == 403
     assert response.json()["error_code"] == "FAMILY_ADMIN_REQUIRED"
 
+    response = await client.post(
+        f"{outfit_list}/{suggested.id}/family-rating", json={"rating": 4}, headers=member_headers
+    )
+    assert response.status_code == 200
+
     for changes in ({"family_feed_enabled": False}, {"family_browsing_enabled": True}):
         response = await client.patch(family_url, json=changes, headers=auth_headers)
         assert response.status_code == 200
@@ -293,6 +300,13 @@ async def test_family_browsing_is_opt_in_read_only_and_independent_of_feed(
     (outfit,) = response.json()["outfits"]
     assert outfit["id"] == str(suggested.id)
     assert outfit["status"] == "pending"
+    assert outfit["family_ratings"] is None
+    assert outfit["family_rating_average"] is None
+    assert outfit["family_rating_count"] is None
+
+    response = await client.get(f"{outfit_list}/{suggested.id}", headers=auth_headers)
+    assert response.status_code == 200
+    assert response.json()["family_ratings"][0]["rating"] == 4
 
     response = await client.get(
         outfit_list, params={**browse_params, "item_id": str(active.id)}, headers=member_headers
@@ -336,3 +350,46 @@ async def test_family_browsing_is_opt_in_read_only_and_independent_of_feed(
         assert response.status_code == 403
         assert response.json()["error_code"] == "FAMILY_BROWSING_DISABLED"
         assert (await client.get(url, headers=auth_headers)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_family_settings_merge_latest_values(
+    client: AsyncClient,
+    auth_headers: dict[str, str],
+    session_maker: async_sessionmaker[AsyncSession],
+):
+    family_url = "/api/v1/families/me"
+    created = await client.post(
+        "/api/v1/families", json={"name": "Household"}, headers=auth_headers
+    )
+    assert created.status_code == 201
+    family_id = UUID(created.json()["id"])
+    response = await client.patch(
+        family_url, json={"family_feed_enabled": True}, headers=auth_headers
+    )
+    assert response.status_code == 200
+
+    async with session_maker() as session:
+        family = await session.get(Family, family_id)
+        assert family is not None
+        assert family.family_feed_enabled is True
+        response = await client.patch(
+            family_url, json={"family_feed_enabled": False}, headers=auth_headers
+        )
+        assert response.status_code == 200
+
+        service = FamilyService(session)
+        await service.update(family, FamilyUpdate(family_feed_enabled=True))
+        await session.commit()
+
+        response = await client.patch(
+            family_url, json={"family_browsing_enabled": True}, headers=auth_headers
+        )
+        assert response.status_code == 200
+        await service.update(family, FamilyUpdate(family_feed_enabled=False))
+        await session.commit()
+
+    response = await client.get(family_url, headers=auth_headers)
+    assert response.status_code == 200
+    assert response.json()["family_feed_enabled"] is False
+    assert response.json()["family_browsing_enabled"] is True

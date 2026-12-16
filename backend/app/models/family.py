@@ -49,6 +49,7 @@ class Family(Base):
 
     @property
     def family_browsing_enabled(self) -> bool:
+        """Default to private wardrobes until a family admin enables browsing."""
         return self.settings.get("family_browsing_enabled", False)
 
 
