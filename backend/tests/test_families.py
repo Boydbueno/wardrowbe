@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
@@ -9,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.auth import create_access_token
 from app.config import Settings
 from app.models import ClothingItem, Family, Outfit, User
-from app.models.outfit import OutfitSource, OutfitStatus
+from app.models.outfit import OutfitItem, OutfitSource, OutfitStatus
 from app.services.notification_providers import EmailProvider
 from tests.identity_helpers import add_users_with_identities
 
@@ -207,6 +208,9 @@ async def test_family_browsing_is_opt_in_read_only_and_independent_of_feed(
         user_id=test_user.id,
         type="top",
         image_path=f"{test_user.id}/top.jpg",
+        purchase_date=date(2025, 6, 15),
+        purchase_price=Decimal("29.99"),
+        tags={"size": "M", "material": "cotton", "source_url": "https://shop.example/top"},
     )
     archived = ClothingItem(
         user_id=test_user.id, type="shoes", image_path=f"{test_user.id}/shoes.jpg", is_archived=True
@@ -220,6 +224,8 @@ async def test_family_browsing_is_opt_in_read_only_and_independent_of_feed(
     )
     lookbook = Outfit(user_id=test_user.id, occasion="casual", source=OutfitSource.manual)
     db_session.add_all([active, archived, suggested, lookbook])
+    await db_session.flush()
+    db_session.add(OutfitItem(outfit_id=suggested.id, item_id=active.id, position=0))
     await db_session.commit()
 
     response = await client.post(
@@ -257,6 +263,16 @@ async def test_family_browsing_is_opt_in_read_only_and_independent_of_feed(
     (item,) = response.json()["items"]
     assert item["id"] == str(active.id)
     assert "sig=" in item["image_url"]
+    assert item["tags"] == {"size": "M", "material": "cotton"}
+    assert "purchase_date" not in item
+    assert "purchase_price" not in item
+
+    response = await client.get(item_list, headers=auth_headers)
+    assert response.status_code == 200
+    (owner_item,) = response.json()["items"]
+    assert owner_item["purchase_date"] == "2025-06-15"
+    assert owner_item["purchase_price"] == "29.99"
+    assert owner_item["tags"]["source_url"] == "https://shop.example/top"
 
     response = await client.get(outfit_list, params=browse_params, headers=member_headers)
     assert response.status_code == 200
@@ -272,6 +288,17 @@ async def test_family_browsing_is_opt_in_read_only_and_independent_of_feed(
     (outfit,) = response.json()["outfits"]
     assert outfit["id"] == str(suggested.id)
     assert outfit["status"] == "pending"
+
+    response = await client.get(
+        outfit_list, params={**browse_params, "item_id": str(active.id)}, headers=member_headers
+    )
+    assert response.status_code == 200
+    (outfit,) = response.json()["outfits"]
+    assert outfit["id"] == str(suggested.id)
+    (outfit_item,) = outfit["items"]
+    assert outfit_item["id"] == str(active.id)
+    assert "purchase_date" not in outfit_item
+    assert "purchase_price" not in outfit_item
 
     for url in browse_urls:
         response = await client.get(url, params=browse_params, headers=outsider_headers)

@@ -12,6 +12,9 @@
     "title": "Familien-Outfits"
   },
   "browsing": {
+    "garmentDetails": "Kleidungsdetails",
+    "size": "Größe",
+    "careInstructions": "Pflegehinweise",
     "enable": "Familienansicht aktivieren",
     "description": "Familienmitglieder können die Kleiderschränke und Outfits der anderen ansehen, einschließlich ausstehender Vorschläge.",
     "viewer": "Wessen Kleiderschrank oder Outfits möchtest du ansehen?",

@@ -12,6 +12,9 @@
     "title": "Tenues de la famille"
   },
   "browsing": {
+    "garmentDetails": "Détails du vêtement",
+    "size": "Taille",
+    "careInstructions": "Conseils d’entretien",
     "enable": "Activer la consultation en famille",
     "description": "Les membres de la famille peuvent consulter les garde-robes et les tenues des autres, y compris les suggestions en attente.",
     "viewer": "Choisir la garde-robe ou les tenues à consulter",

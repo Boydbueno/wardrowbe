@@ -1019,7 +1019,13 @@ function WardrobeContent({ familyMemberId, memberPicker }: {
               </Button>
             </div>
           )}
-          {detailItem && <SharedItemPreview item={detailItem} onClose={() => setDetailItemId(null)} />}
+          {detailItem && familyMemberId && (
+            <SharedItemPreview
+              item={detailItem}
+              familyMemberId={familyMemberId}
+              onClose={() => setDetailItemId(null)}
+            />
+          )}
         </>
       ) : (
         <>

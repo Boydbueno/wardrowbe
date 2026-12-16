@@ -12,6 +12,9 @@
     "title": "Family Outfits"
   },
   "browsing": {
+    "garmentDetails": "Garment details",
+    "size": "Size",
+    "careInstructions": "Care instructions",
     "enable": "Enable family browsing",
     "description": "Family members can view each other’s wardrobes and outfits, including pending suggestions.",
     "viewer": "Choose whose wardrobe or outfits to view",

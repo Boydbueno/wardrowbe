@@ -12,6 +12,9 @@
     "title": "家庭穿搭"
   },
   "browsing": {
+    "garmentDetails": "衣物詳細資料",
+    "size": "尺寸",
+    "careInstructions": "保養說明",
     "enable": "開啟家庭瀏覽",
     "description": "家庭成員可以查看彼此的衣櫥和穿搭，包括待處理的建議。",
     "viewer": "選擇要查看其衣櫥或穿搭的家庭成員",

@@ -46,7 +46,8 @@ vi.mock('@/lib/hooks/use-user', () => ({ useUserTimezone: () => 'UTC' }))
 vi.mock('@/lib/hooks/use-features', () => ({ useAiUiEnabled: () => true }))
 vi.mock('@/lib/hooks/use-preferences', () => ({ usePreferences: () => ({ data: undefined }) }))
 
-vi.mock('@/lib/hooks/use-translated-constants', () => ({
+vi.mock('@/lib/hooks/use-translated-constants', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/hooks/use-translated-constants')>()),
   useClothingTypes: () => [],
   useClothingColors: () => [],
   useSubtypeLabel: () => (value: string) => value,
@@ -55,6 +56,7 @@ vi.mock('@/lib/hooks/use-translated-constants', () => ({
 
 vi.mock('@/components/add-item-dialog', () => ({ AddItemDialog: () => null }))
 vi.mock('@/components/analysis-queue-panel', () => ({ AnalysisQueuePanel: () => null }))
+vi.mock('@/components/item-usage', () => ({ SharedItemUsage: () => null }))
 vi.mock('@/components/item-detail-dialog', () => ({ ItemDetailDialog: () => null }))
 vi.mock('@/components/bulk-action-toolbar', () => ({ BulkActionToolbar: () => null }))
 vi.mock('@/components/export-dialog', () => ({ ExportDialog: () => null }))

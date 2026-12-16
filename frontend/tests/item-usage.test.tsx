@@ -6,6 +6,8 @@ import { NextIntlClientProvider } from 'next-intl'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ItemUsage } from '@/components/item-usage'
+import { SharedItemPreview } from '@/components/shared-item-preview'
+import type { Item } from '@/lib/types'
 import { api } from '@/lib/api'
 
 vi.unmock('next-intl')
@@ -69,12 +71,12 @@ function mockApi(responses: Responses) {
   })
 }
 
-function renderUsage() {
+function renderUsage(ui = <ItemUsage itemId="i1" />) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   const messages = Object.fromEntries(
-    ['wardrobe', 'constants', 'common', 'outfits'].map((ns) => [ns, catalog(ns)]),
+    ['wardrobe', 'constants', 'common', 'outfits', 'family', 'suggest'].map((ns) => [ns, catalog(ns)]),
   )
   function Wrapper({ children }: { children: ReactNode }) {
     return (
@@ -85,7 +87,7 @@ function renderUsage() {
       </QueryClientProvider>
     )
   }
-  return render(<ItemUsage itemId="i1" />, { wrapper: Wrapper })
+  return render(ui, { wrapper: Wrapper })
 }
 
 function callsTo(url: string): Params[] {
@@ -225,5 +227,73 @@ describe('ItemUsage', () => {
       'href',
       '/dashboard/outfits/p1',
     )
+  })
+})
+
+describe('shared item preview', () => {
+  it('shows garment details and opens a member’s matching outfit without owner controls', async () => {
+    vi.mocked(api.get).mockReset()
+    mockApi({
+      outfits: () => page('outfits', [outfit('o1', 'Family look', null)], 1, 1),
+      pairings: () => page('pairings', [], 1, 0),
+    })
+    const tags = {
+      colors: ['blue'],
+      size: 'M',
+      fit: 'relaxed',
+      material: 'cotton',
+      pattern: 'striped',
+      style: ['casual'],
+      season: ['summer'],
+      formality: 'casual',
+      care_instructions: 'Wash cold',
+    }
+    const item: Item = {
+      id: shirt.id,
+      type: shirt.type,
+      name: shirt.name,
+      user_id: 'member-id',
+      favorite: false,
+      image_path: 'member-id/shirt.jpg',
+      tags,
+      colors: ['blue'],
+      status: 'ready',
+      ai_processed: true,
+      tagging_status: 'tagged',
+      wear_count: 0,
+      suggestion_count: 0,
+      acceptance_count: 0,
+      wears_since_wash: 0,
+      needs_wash: false,
+      effective_wash_interval: 3,
+      additional_images: [],
+      is_archived: false,
+      created_at: '2024-01-03',
+      updated_at: '2024-01-03',
+      purchase_price: 27.5,
+      purchase_date: '2024-01-03',
+    }
+
+    renderUsage(<SharedItemPreview item={item} familyMemberId="member-id" onClose={() => {}} />)
+
+    const preview = screen.getByRole('dialog', { name: 'Blue shirt' })
+    expect(within(preview).getByRole('heading', { name: 'Garment details' })).toBeInTheDocument()
+    expect(within(preview).getByText('M')).toBeInTheDocument()
+    expect(within(preview).getByText('Cotton')).toBeInTheDocument()
+    expect(within(preview).getByText('Wash cold')).toBeInTheDocument()
+    expect(within(preview).queryByText(/27\.5|2024-01-03/)).not.toBeInTheDocument()
+
+    const usedIn = await within(preview).findByRole('list', { name: 'Outfits (1)' })
+    expect(callsTo('/outfits')[0]).toMatchObject({
+      item_id: 'i1',
+      browse_family_member_id: 'member-id',
+    })
+    expect(callsTo('/pairings')).toHaveLength(0)
+    expect(within(usedIn).queryByRole('link')).not.toBeInTheDocument()
+    fireEvent.click(within(usedIn).getByRole('button', { name: /Family look/ }))
+
+    const outfitPreview = await screen.findByRole('dialog', { name: 'Family look' })
+    expect(within(outfitPreview).queryByRole('link')).not.toBeInTheDocument()
+    expect(within(outfitPreview).queryByRole('button', { name: /Rotate|Rate/ })).not.toBeInTheDocument()
   })
 })
