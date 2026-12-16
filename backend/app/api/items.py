@@ -47,6 +47,7 @@ from app.schemas.item import (
     BulkSelectionRequest,
     BulkUploadResponse,
     BulkUploadResult,
+    FamilyItemResponse,
     ItemCreate,
     ItemExportRequest,
     ItemFilter,
@@ -203,8 +204,9 @@ async def list_items(
         page_size=pagination.page_size,
     )
 
+    response_type = FamilyItemResponse if browse_family_member_id is not None else ItemResponse
     return ItemListResponse(
-        items=[ItemResponse.model_validate(item) for item in items],
+        items=[response_type.model_validate(item) for item in items],
         total=total,
         page=pagination.page,
         page_size=pagination.page_size,
