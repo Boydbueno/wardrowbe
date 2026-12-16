@@ -48,6 +48,7 @@
   "EXPORT_TOO_LARGE": "一次最多可以导出 {limit} 件单品。",
   "EXPO_PUSH_TOKEN_INVALID": "这不是有效的 Expo 推送令牌。",
   "FAMILY_ADMIN_REQUIRED": "只有家庭管理员才能执行此操作",
+  "FAMILY_FEED_DISABLED": "家庭动态已停用。",
   "FAMILY_NOT_FOUND": "未找到该家庭",
   "FEEDBACK_NOT_FOUND": "这套穿搭还没有反馈。",
   "FORWARD_AUTH_REQUIRED": "请通过转发认证代理登录。",

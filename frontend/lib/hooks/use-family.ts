@@ -19,7 +19,7 @@ export function useFamily() {
         if (error instanceof ApiError && error.status === 404) return null;
         throw error;
       }),
-    enabled: status !== 'loading',
+    enabled: status === 'authenticated',
   });
 }
 
@@ -54,12 +54,16 @@ export function useUpdateFamily() {
   const { data: session } = useSession();
 
   return useMutation({
-    mutationFn: async (name: string) => {
+    mutationFn: async (changes: Partial<Pick<Family, 'name' | 'family_feed_enabled'>>) => {
       applySessionToken(session);
-      return api.patch<Family>('/families/me', { name });
+      return api.patch<Family>('/families/me', changes);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.family });
+    onSuccess: (family) => {
+      queryClient.setQueryData(queryKeys.family, family);
+      if (!family.family_feed_enabled) {
+        queryClient.removeQueries({ queryKey: queryKeys.familyOutfits.all });
+      }
+      return queryClient.invalidateQueries({ queryKey: queryKeys.family });
     },
   });
 }

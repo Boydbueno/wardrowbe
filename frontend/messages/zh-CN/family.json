@@ -6,6 +6,7 @@
   "familyNameExample": "例如：张家",
   "familyNamePlaceholder": "家庭名称",
   "familyOutfits": {
+    "enableFeed": "启用家庭动态",
     "description": "浏览和评价家人的穿搭",
     "openFeed": "打开家庭动态",
     "title": "家庭穿搭"

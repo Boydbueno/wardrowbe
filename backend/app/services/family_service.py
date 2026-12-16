@@ -3,6 +3,7 @@ import string
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from fastapi import status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -10,6 +11,7 @@ from sqlalchemy.orm import selectinload
 from app.models.family import Family, FamilyInvite, FamilyRole
 from app.models.user import User
 from app.schemas.family import FamilyCreate, FamilyUpdate, InviteMemberRequest
+from app.utils.errors import CodedHTTPException
 
 INVITE_TTL = timedelta(days=7)
 
@@ -48,6 +50,19 @@ class FamilyService:
             return None
         return await self.get_by_id(user.family_id)
 
+    async def require_feed_enabled(self, family_id: UUID | None) -> None:
+        """Reject feed operations when the family has turned sharing off."""
+        if family_id is None:
+            return
+
+        family = await self.db.get(Family, family_id)
+        if family is not None and not family.family_feed_enabled:
+            raise CodedHTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "FAMILY_FEED_DISABLED",
+                "The family feed is disabled",
+            )
+
     async def create(self, user: User, family_data: FamilyCreate) -> Family:
         # Generate unique invite code
         invite_code = generate_invite_code()
@@ -71,11 +86,14 @@ class FamilyService:
         return family
 
     async def update(self, family: Family, family_data: FamilyUpdate) -> Family:
-        update_data = family_data.model_dump(exclude_unset=True)
+        update_data = family_data.model_dump(exclude_none=True)
+        feed_enabled = update_data.pop("family_feed_enabled", None)
+        if feed_enabled is not None:
+            family.settings = {**family.settings, "family_feed_enabled": feed_enabled}
         for field, value in update_data.items():
             setattr(family, field, value)
         await self.db.flush()
-        await self.db.refresh(family)
+        await self.db.refresh(family, attribute_names=["members", "updated_at"])
         return family
 
     async def regenerate_invite_code(self, family: Family) -> str:

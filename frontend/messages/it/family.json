@@ -6,6 +6,7 @@
   "familyNameExample": "es., La famiglia Rossi",
   "familyNamePlaceholder": "Nome famiglia",
   "familyOutfits": {
+    "enableFeed": "Attiva il feed di famiglia",
     "description": "Sfoglia e valuta gli outfit dei membri della tua famiglia",
     "openFeed": "Apri feed famiglia",
     "title": "Outfit di famiglia"
