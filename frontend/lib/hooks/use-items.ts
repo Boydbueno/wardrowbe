@@ -28,7 +28,7 @@ import { applyItemEdits, type ItemEdits } from '@/lib/tag-edits';
 import { chunkArray } from '@/lib/utils';
 import { enqueueFiles } from '@/lib/upload-queue';
 import { startDrain } from '@/lib/upload-manager';
-import { queryKeys } from '@/lib/hooks/query-keys';
+import { familyBrowseKey, queryKeys } from '@/lib/hooks/query-keys';
 import {
   invalidateDeletedItemCaches,
   invalidateItemCaches,
@@ -46,9 +46,9 @@ import { fetchBulkUploadLimit } from '@/lib/hooks/use-features';
 // chunk over that limit fails as a whole with a 400.
 const BULK_UPLOAD_CHUNK_SIZE = 20;
 
-function itemListQuery(filters: ItemFilter, page: number, pageSize: number) {
+function itemListQuery(filters: ItemFilter, page: number, pageSize: number, familyMemberId?: string) {
   return {
-    queryKey: queryKeys.items.list(filters, page, pageSize),
+    queryKey: familyBrowseKey(queryKeys.items.list(filters, page, pageSize), familyMemberId),
     queryFn: async () => {
       const params: Record<string, string> = {
         page: String(page),
@@ -59,6 +59,7 @@ function itemListQuery(filters: ItemFilter, page: number, pageSize: number) {
         params[key] = Array.isArray(value) ? value.join(',') : String(value);
       }
 
+      if (familyMemberId) params.browse_family_member_id = familyMemberId;
       return api.get<ItemListResponse>('/items', { params });
     },
     refetchInterval: (query: { state: { data: ItemListResponse | undefined } }) =>
@@ -70,12 +71,17 @@ function itemListQuery(filters: ItemFilter, page: number, pageSize: number) {
   };
 }
 
-export function useItems(filters: ItemFilter = {}, page = 1, pageSize = DEFAULT_PAGE_SIZE) {
+export function useItems(
+  filters: ItemFilter = {},
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE,
+  familyMemberId?: string,
+) {
   const { status } = useSession();
   useSetTokenIfAvailable();
 
   return useQuery({
-    ...itemListQuery(filters, page, pageSize),
+    ...itemListQuery(filters, page, pageSize, familyMemberId),
     enabled: status !== 'loading',
   });
 }
@@ -129,14 +135,14 @@ export function usePhotoJobRefresh(items: Item[] | undefined) {
   }, [items, queryClient]);
 }
 
-export function useTaggingProgress() {
+export function useTaggingProgress(enabled = true) {
   const { status } = useSession();
   useSetTokenIfAvailable();
 
   return useQuery({
     queryKey: queryKeys.taggingProgress,
     queryFn: () => api.get<TaggingProgress>('/items/tagging-progress'),
-    enabled: status !== 'loading',
+    enabled: enabled && status !== 'loading',
     refetchInterval: (query) => {
       const data = query.state.data as TaggingProgress | undefined;
       return processingPollInterval(!!data && data.processing > 0);

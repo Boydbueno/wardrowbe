@@ -216,11 +216,22 @@ async def test_outfit_bulk_refuses_unknown_keys_and_deletes_nothing(
 @pytest.mark.parametrize(
     ("list_path", "bulk_filters", "list_only"),
     [
-        ("/api/v1/items", BulkFilters, {"page", "page_size", "sort_by", "sort_order"}),
+        (
+            "/api/v1/items",
+            BulkFilters,
+            {"page", "page_size", "sort_by", "sort_order", "browse_family_member_id"},
+        ),
         (
             "/api/v1/outfits",
             BulkOutfitFilters,
-            {"page", "page_size", "family_member_id", "source_type", "sort_by"},
+            {
+                "page",
+                "page_size",
+                "family_member_id",
+                "browse_family_member_id",
+                "source_type",
+                "sort_by",
+            },
         ),
     ],
 )

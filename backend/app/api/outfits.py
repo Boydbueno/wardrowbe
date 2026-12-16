@@ -616,7 +616,10 @@ async def list_outfits(
     occasion: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
-    family_member_id: UUID | None = Query(None, description="View a family member's outfits"),
+    family_member_id: UUID | None = Query(None, description="View outfits for the Family Feed"),
+    browse_family_member_id: UUID | None = Query(
+        None, description="Browse a family member's outfits"
+    ),
     source: str | None = Query(None, description="Comma-separated source enum filter"),
     is_lookbook: bool | None = Query(None, description="true for templates only"),
     is_replacement: bool | None = Query(None),
@@ -645,8 +648,12 @@ async def list_outfits(
     service = OutfitService(db)
 
     target_user_id = current_user.id
-    if family_member_id:
+    if family_member_id is not None:
         target_user_id = await service.verify_family_access(current_user, family_member_id)
+    elif browse_family_member_id is not None:
+        target_user_id = await FamilyService(db).require_browsable_member(
+            current_user, browse_family_member_id
+        )
 
     filters = OutfitListFilters(
         user_id=target_user_id,
@@ -674,7 +681,8 @@ async def list_outfits(
 
     outfits, total = await service.list_with_filters(filters, pagination.page, pagination.page_size)
 
-    wore_instead_map = await fetch_wore_instead_items_map(db, outfits, user_id=current_user.id)
+    wearer_id = current_user.id if family_member_id is not None else target_user_id
+    wore_instead_map = await fetch_wore_instead_items_map(db, outfits, user_id=wearer_id)
 
     wear_stats = await service.get_wear_stats(o.id for o in outfits)
 

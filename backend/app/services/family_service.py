@@ -63,6 +63,34 @@ class FamilyService:
                 "The family feed is disabled",
             )
 
+    async def require_browsable_member(self, viewer: User, member_id: UUID) -> UUID:
+        """Authorize read-only browsing of an active member of the viewer's family."""
+        if viewer.family_id is None:
+            raise CodedHTTPException(
+                status.HTTP_403_FORBIDDEN, "NOT_IN_FAMILY", "You must be in a family to browse it"
+            )
+
+        family = await self.db.get(Family, viewer.family_id)
+        if family is None or not family.family_browsing_enabled:
+            raise CodedHTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "FAMILY_BROWSING_DISABLED",
+                "Family browsing is disabled",
+            )
+
+        member = await self.db.scalar(
+            select(User.id).where(
+                User.id == member_id,
+                User.family_id == viewer.family_id,
+                User.is_active.is_(True),
+            )
+        )
+        if member is None:
+            raise CodedHTTPException(
+                status.HTTP_403_FORBIDDEN, "MEMBER_NOT_IN_FAMILY", "User is not in your family"
+            )
+        return member
+
     async def create(self, user: User, family_data: FamilyCreate) -> Family:
         # Generate unique invite code
         invite_code = generate_invite_code()
@@ -87,9 +115,17 @@ class FamilyService:
 
     async def update(self, family: Family, family_data: FamilyUpdate) -> Family:
         update_data = family_data.model_dump(exclude_unset=True)
-        feed_enabled = update_data.pop("family_feed_enabled", None)
-        if feed_enabled is not None:
-            family.settings = {**family.settings, "family_feed_enabled": feed_enabled}
+        settings_update = {
+            field: value
+            for field in ("family_feed_enabled", "family_browsing_enabled")
+            if (value := update_data.pop(field, None)) is not None
+        }
+        if settings_update:
+            # Merge into the locked row so concurrent updates to different flags both survive.
+            current_settings = await self.db.scalar(
+                select(Family.settings).where(Family.id == family.id).with_for_update()
+            )
+            family.settings = {**(current_settings or {}), **settings_update}
         for field, value in update_data.items():
             setattr(family, field, value)
         await self.db.flush()

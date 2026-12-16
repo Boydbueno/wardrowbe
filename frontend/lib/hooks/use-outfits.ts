@@ -12,7 +12,7 @@ import { useSetTokenIfAvailable, applySessionToken } from '@/lib/hooks/use-sessi
 import type { FamilyRating, Outfit, OutfitStatus } from '@/lib/types';
 import { formatDateKey } from '@/lib/utils';
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@/lib/pagination';
-import { queryKeys } from '@/lib/hooks/query-keys';
+import { familyBrowseKey, queryKeys } from '@/lib/hooks/query-keys';
 import { invalidateEveryItemWearCache, invalidateOutfitCaches } from '@/lib/hooks/cache-invalidation';
 import { SUGGESTION_SOURCES } from '@/lib/outfits/outfit-response';
 
@@ -84,12 +84,13 @@ export interface FeedbackResponse {
   created_at: string;
 }
 
-function outfitListParams(filters: OutfitFilters, page: number, pageSize: number) {
+function outfitListParams(filters: OutfitFilters, page: number, pageSize: number, familyMemberId?: string) {
   const params: Record<string, string> = {
     page: String(page),
     page_size: String(pageSize),
   };
 
+  if (familyMemberId) params.browse_family_member_id = familyMemberId;
   if (filters.status) params.status = filters.status;
   if (filters.occasion) params.occasion = filters.occasion;
   if (filters.date_from) params.date_from = filters.date_from;
@@ -113,29 +114,38 @@ function outfitListParams(filters: OutfitFilters, page: number, pageSize: number
   return params;
 }
 
-export function useOutfits(filters: OutfitFilters = {}, page = 1, pageSize = DEFAULT_PAGE_SIZE) {
+export function useOutfits(
+  filters: OutfitFilters = {},
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE,
+  familyMemberId?: string,
+) {
   const { status } = useSession();
   useSetTokenIfAvailable();
 
   return useQuery({
-    queryKey: queryKeys.outfits.list(filters, page, pageSize),
+    queryKey: familyBrowseKey(queryKeys.outfits.list(filters, page, pageSize), familyMemberId),
     queryFn: () =>
       api.get<OutfitListResponse>('/outfits', {
-        params: outfitListParams(filters, page, pageSize),
+        params: outfitListParams(filters, page, pageSize, familyMemberId),
       }),
     enabled: status !== 'loading',
   });
 }
 
-export function useInfiniteOutfits(filters: OutfitFilters = {}, pageSize = DEFAULT_PAGE_SIZE) {
+export function useInfiniteOutfits(
+  filters: OutfitFilters = {},
+  pageSize = DEFAULT_PAGE_SIZE,
+  familyMemberId?: string,
+) {
   const { status } = useSession();
   useSetTokenIfAvailable();
 
   return useInfiniteQuery({
-    queryKey: queryKeys.outfits.infinite(filters, pageSize),
+    queryKey: familyBrowseKey(queryKeys.outfits.infinite(filters, pageSize), familyMemberId),
     queryFn: ({ pageParam }) =>
       api.get<OutfitListResponse>('/outfits', {
-        params: outfitListParams(filters, pageParam, pageSize),
+        params: outfitListParams(filters, pageParam, pageSize, familyMemberId),
       }),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
@@ -288,7 +298,12 @@ export function useBulkDeleteOutfits() {
   });
 }
 
-export function useCalendarOutfits(year: number, month: number, filters: OutfitFilters = {}) {
+export function useCalendarOutfits(
+  year: number,
+  month: number,
+  filters: OutfitFilters = {},
+  familyMemberId?: string,
+) {
   const { status } = useSession();
   useSetTokenIfAvailable();
 
@@ -302,11 +317,12 @@ export function useCalendarOutfits(year: number, month: number, filters: OutfitF
     date_to,
   };
 
+  if (familyMemberId) params.browse_family_member_id = familyMemberId;
   if (filters.status) params.status = filters.status;
   if (filters.occasion) params.occasion = filters.occasion;
 
   return useQuery({
-    queryKey: queryKeys.calendarOutfits.month(year, month, filters),
+    queryKey: familyBrowseKey(queryKeys.calendarOutfits.month(year, month, filters), familyMemberId),
     queryFn: () => api.get<OutfitListResponse>('/outfits', { params }),
     enabled: status !== 'loading',
   });

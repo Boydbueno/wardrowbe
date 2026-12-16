@@ -89,6 +89,6 @@ describe("calendars start on the user's day", () => {
     nav.query = 'view=calendar&filter=worn'
     render(<OutfitsPage />, { wrapper })
 
-    expect(vi.mocked(useCalendarOutfits).mock.lastCall).toEqual([2026, 10])
+    expect(useCalendarOutfits).toHaveBeenLastCalledWith(2026, 10, {}, undefined)
   })
 })

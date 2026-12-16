@@ -604,6 +604,23 @@ function FamilyView() {
                 />
               </div>
             )}
+            {isAdmin && (
+              <div className="flex items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <Label htmlFor="family-browsing-enabled">{t('browsing.enable')}</Label>
+                  <p id="family-browsing-description" className="text-sm text-muted-foreground">
+                    {t('browsing.description')}
+                  </p>
+                </div>
+                <Switch
+                  id="family-browsing-enabled"
+                  aria-describedby="family-browsing-description"
+                  checked={family.family_browsing_enabled}
+                  disabled={updateFamily.isPending}
+                  onCheckedChange={(enabled) => updateFamily.mutate({ family_browsing_enabled: enabled })}
+                />
+              </div>
+            )}
             {family.family_feed_enabled && (
               <Button asChild className="w-full">
                 <Link href="/dashboard/family/feed">

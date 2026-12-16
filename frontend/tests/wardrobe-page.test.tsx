@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import WardrobePage from '@/app/dashboard/wardrobe/page'
 
@@ -7,7 +7,15 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }))
 
-const listed = vi.hoisted(() => ({ items: [] as Array<Record<string, unknown>> }))
+const listed = vi.hoisted(() => ({
+  items: [] as Array<Record<string, unknown>>,
+  memberId: undefined as string | undefined,
+  useItems: vi.fn(),
+}))
+
+vi.mock('@/lib/hooks/use-family', () => ({
+  useFamilyBrowse: () => ({ familyMemberId: listed.memberId }),
+}))
 
 vi.mock('@/lib/hooks/use-items', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/hooks/use-items')>()
@@ -15,7 +23,10 @@ vi.mock('@/lib/hooks/use-items', async (importOriginal) => {
   const mutation = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }
   return {
     ...actual,
-    useItems: () => ({ ...query, data: { items: listed.items, total: listed.items.length } }),
+    useItems: (...args: unknown[]) => {
+      listed.useItems(...args)
+      return { ...query, data: { items: listed.items, total: listed.items.length } }
+    },
     useItem: () => query,
     useItemTypes: () => query,
     useTaggingProgress: () => query,
@@ -53,6 +64,7 @@ describe('WardrobePage add buttons', () => {
     render(<WardrobePage />)
 
     expect(screen.getAllByRole('button', { name: 'actions.addItem' })).toHaveLength(2)
+    expect(screen.queryByRole('combobox', { name: 'viewer' })).not.toBeInTheDocument()
   })
 })
 
@@ -86,5 +98,36 @@ describe('WardrobePage item card', () => {
     const photo = screen.getByAltText('Maxi dress')
     expect(photo).toHaveClass('object-contain')
     expect(photo).not.toHaveClass('object-cover')
+  })
+})
+
+describe('family wardrobe', () => {
+  afterEach(() => {
+    listed.items = []
+    listed.memberId = undefined
+  })
+
+  it('scopes the item list and opens a photo preview without owner controls', () => {
+    listed.memberId = 'family-member'
+    listed.items = [{
+      id: 'shared-item',
+      type: 'shirt',
+      name: 'Shared shirt',
+      status: 'ready',
+      tags: {},
+      colors: ['blue'],
+      additional_images: [],
+      image_url: '/shared-shirt.jpg',
+    }]
+
+    render(<WardrobePage />)
+
+    expect(listed.useItems).toHaveBeenLastCalledWith(expect.anything(), 1, expect.any(Number), 'family-member')
+    expect(screen.queryByRole('button', { name: 'actions.addItem' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'actions.export' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Shared shirt/ }))
+    expect(screen.getByRole('dialog', { name: 'Shared shirt' })).toBeInTheDocument()
+    expect(screen.getByAltText('Shared shirt')).toBeInTheDocument()
   })
 })
