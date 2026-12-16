@@ -6,6 +6,7 @@
   "familyNameExample": "例：田中ファミリー",
   "familyNamePlaceholder": "ファミリー名",
   "familyOutfits": {
+    "enableFeed": "ファミリーフィードを有効にする",
     "description": "家族のコーディネートを見て評価",
     "openFeed": "ファミリーフィードを開く",
     "title": "ファミリーコーデ"

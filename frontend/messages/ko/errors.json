@@ -48,6 +48,7 @@
   "EXPORT_TOO_LARGE": "한 번에 최대 {limit}개까지 내보낼 수 있어요.",
   "EXPO_PUSH_TOKEN_INVALID": "올바른 Expo 푸시 토큰이 아니에요.",
   "FAMILY_ADMIN_REQUIRED": "가족 관리자만 이 작업을 수행할 수 있어요",
+  "FAMILY_FEED_DISABLED": "가족 피드가 비활성화되어 있습니다.",
   "FAMILY_NOT_FOUND": "가족을 찾을 수 없어요",
   "FEEDBACK_NOT_FOUND": "이 코디에 대한 피드백이 아직 없어요.",
   "FORWARD_AUTH_REQUIRED": "포워드 인증 프록시를 통해 로그인해 주세요.",

@@ -56,8 +56,8 @@ export function OutfitPreviewDialog({ outfit, open, onClose, isOwner = true }: O
   const rotateImage = useRotateImage();
   const { data: family } = useFamily();
   const { member: currentMember } = useCurrentFamilyMember(family);
-  const isInFamily = !!family && !!currentMember;
-  const canRate = isInFamily && !isOwner;
+  const showFamilyRatings = !!family?.family_feed_enabled && !!currentMember;
+  const canRate = showFamilyRatings && !isOwner;
   const myRating = outfit.family_ratings?.find((r) => r.user_id === currentMember?.id);
 
   const currentItem = items[currentIndex];
@@ -296,7 +296,7 @@ export function OutfitPreviewDialog({ outfit, open, onClose, isOwner = true }: O
           )}
 
           {/* Family ratings section */}
-          {isInFamily && (
+          {showFamilyRatings && (
             <div className="border-t p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold flex items-center gap-2">

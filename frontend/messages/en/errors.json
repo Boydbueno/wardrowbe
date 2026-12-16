@@ -48,6 +48,7 @@
   "EXPORT_TOO_LARGE": "You can export up to {limit} items at a time.",
   "EXPO_PUSH_TOKEN_INVALID": "This isn't a valid Expo push token.",
   "FAMILY_ADMIN_REQUIRED": "Only family admins can perform this action",
+  "FAMILY_FEED_DISABLED": "The family feed is disabled.",
   "FAMILY_NOT_FOUND": "Family not found",
   "FEEDBACK_NOT_FOUND": "There is no feedback for this outfit yet.",
   "FORWARD_AUTH_REQUIRED": "Sign in through the forward-auth proxy.",

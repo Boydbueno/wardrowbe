@@ -42,6 +42,11 @@ class Family(Base):
         "FamilyInvite", back_populates="family", cascade="all, delete-orphan"
     )
 
+    @property
+    def family_feed_enabled(self) -> bool:
+        """Preserve the feed for families created before this setting existed."""
+        return self.settings.get("family_feed_enabled", True)
+
 
 class FamilyInvite(Base):
     __tablename__ = "family_invites"

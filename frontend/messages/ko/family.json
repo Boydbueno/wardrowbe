@@ -6,6 +6,7 @@
   "familyNameExample": "예: 김씨 가족",
   "familyNamePlaceholder": "가족 이름",
   "familyOutfits": {
+    "enableFeed": "가족 피드 활성화",
     "description": "가족 구성원의 코디를 보고 평가하세요",
     "openFeed": "가족 피드 열기",
     "title": "가족 코디"

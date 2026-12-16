@@ -39,6 +39,7 @@ from app.schemas.outfit import (
 )
 from app.services.ai_service import AIDisabledError
 from app.services.external_outfit_service import ExternalOutfitService
+from app.services.family_service import FamilyService
 from app.services.item_service import ItemService
 from app.services.learning_service import LearningService
 from app.services.outfit_service import (
@@ -1079,6 +1080,8 @@ async def submit_family_rating(
             "You must be in the same family to rate outfits",
         )
 
+    await FamilyService(db).require_feed_enabled(current_user.family_id)
+
     existing = await db.execute(
         select(FamilyOutfitRating).where(
             and_(
@@ -1136,6 +1139,8 @@ async def get_family_ratings(
         owner = owner_result.scalar_one_or_none()
         if not owner or owner.family_id != current_user.family_id:
             raise CodedHTTPException(status.HTTP_403_FORBIDDEN, "ACCESS_DENIED", "Access denied")
+
+    await FamilyService(db).require_feed_enabled(current_user.family_id)
 
     ratings_result = await db.execute(
         select(FamilyOutfitRating)
@@ -1421,6 +1426,8 @@ async def delete_family_rating(
     db: DbSession,
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> None:
+    await FamilyService(db).require_feed_enabled(current_user.family_id)
+
     result = await db.execute(
         select(FamilyOutfitRating).where(
             and_(

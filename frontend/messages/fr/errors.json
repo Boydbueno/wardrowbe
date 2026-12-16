@@ -48,6 +48,7 @@
   "EXPORT_TOO_LARGE": "Vous pouvez exporter jusqu'à {limit} articles à la fois.",
   "EXPO_PUSH_TOKEN_INVALID": "Ce n'est pas un jeton push Expo valide.",
   "FAMILY_ADMIN_REQUIRED": "Seuls les administrateurs de la famille peuvent effectuer cette action",
+  "FAMILY_FEED_DISABLED": "Le fil familial est désactivé.",
   "FAMILY_NOT_FOUND": "Famille introuvable",
   "FEEDBACK_NOT_FOUND": "Aucun avis n'a encore été donné pour cette tenue.",
   "FORWARD_AUTH_REQUIRED": "Connectez-vous via le proxy d'authentification.",
