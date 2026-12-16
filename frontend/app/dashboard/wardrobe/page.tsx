@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import Image from 'next/image';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Plus, Search, Heart, Grid3X3, Loader2, AlertCircle, RefreshCw, Droplets, EyeOff, ArrowUpDown, SlidersHorizontal, X, Download } from 'lucide-react';
@@ -28,9 +28,12 @@ import { ExportDialog } from '@/components/export-dialog';
 import { AnalysisFailureReason } from '@/components/analysis-failure-reason';
 import { AnalysisQueuePanel } from '@/components/analysis-queue-panel';
 import { useAiUiEnabled } from '@/lib/hooks/use-features';
+import { FamilyMemberPicker } from '@/components/family-member-picker';
+import { SharedItemPreview } from '@/components/shared-item-preview';
+import { useFamilyBrowse } from '@/lib/hooks/use-family';
 import { ItemDetailDialog } from '@/components/item-detail-dialog';
 import { BulkActionToolbar, BulkSelection } from '@/components/bulk-action-toolbar';
-import { useItems, useItem, useItemTypes, useReanalyzeItem, useCancelAnalysis, useBulkDeleteItems, useBulkReanalyzeItems, useBulkCancelAnalysis, useBulkRotateItems, useBulkRemoveBackgroundItems, useRemoveBackground, useTaggingProgress, usePhotoJobRefresh, BulkItemFilters, BulkOperationParams, tagProcessingLabel, formatAnalyzingElapsed, deriveQueueSummary } from '@/lib/hooks/use-items';
+import { useItems, useItem, useReanalyzeItem, useCancelAnalysis, useBulkDeleteItems, useBulkReanalyzeItems, useBulkCancelAnalysis, useBulkRotateItems, useBulkRemoveBackgroundItems, useRemoveBackground, useTaggingProgress, usePhotoJobRefresh, BulkItemFilters, BulkOperationParams, tagProcessingLabel, formatAnalyzingElapsed, deriveQueueSummary } from '@/lib/hooks/use-items';
 import { useUserTimezone } from '@/lib/hooks/use-user';
 import { usePreferences } from '@/lib/hooks/use-preferences';
 import { colorSwatch, normalizeColor } from '@/lib/colors';
@@ -74,7 +77,7 @@ function ItemCard({
 }: {
   item: Item;
   selected: boolean;
-  onSelect: (id: string, checked: boolean) => void;
+  onSelect?: (id: string, checked: boolean) => void;
   onRetry?: (id: string) => void;
   onRetryBackgroundRemoval?: (id: string) => void;
   onCancelAnalysis?: (id: string) => void;
@@ -109,6 +112,14 @@ function ItemCard({
         selected ? 'ring-2 ring-primary shadow-md' : 'hover:shadow-md'
       }`}
       onClick={onClick}
+      role={!onSelect ? 'button' : undefined}
+      tabIndex={!onSelect ? 0 : undefined}
+      onKeyDown={!onSelect ? (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onClick?.();
+        }
+      } : undefined}
     >
       <div className="relative aspect-square bg-muted">
         {item.thumbnail_url ? (
@@ -124,19 +135,20 @@ function ItemCard({
             {typeLabel(item.type)}
           </div>
         )}
-        {/* Checkbox in top-left */}
-        <div
-          className={`absolute top-2 left-2 z-10 transition-opacity ${
-            selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-          }`}
-          onClick={handleCheckboxClick}
-        >
-          <Checkbox
-            checked={selected}
-            onCheckedChange={(checked) => onSelect(item.id, checked === true)}
-            className="bg-background/80 backdrop-blur-sm"
-          />
-        </div>
+        {onSelect && (
+          <div
+            className={`absolute top-2 left-2 z-10 transition-opacity ${
+              selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+            }`}
+            onClick={handleCheckboxClick}
+          >
+            <Checkbox
+              checked={selected}
+              onCheckedChange={(checked) => onSelect(item.id, checked === true)}
+              className="bg-background/80 backdrop-blur-sm"
+            />
+          </div>
+        )}
         {item.favorite && (
           <div className="absolute top-2 right-2 z-10">
             <Heart className="h-4 w-4 fill-red-500 text-red-500" />
@@ -193,7 +205,7 @@ function ItemCard({
             )}
           </div>
         )}
-        {isError && (
+        {isError && onDismissError && (
           <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center gap-2 p-2">
             <AlertCircle className="h-6 w-6 text-red-400" />
             <span className="text-white text-xs font-medium text-center">
@@ -336,6 +348,21 @@ function EmptyWardrobe({ onAddClick }: { onAddClick: () => void }) {
 }
 
 export default function WardrobePage() {
+  const browse = useFamilyBrowse();
+  return (
+    <WardrobeContent
+      key={browse.familyMemberId ?? 'self'}
+      familyMemberId={browse.familyMemberId}
+      memberPicker={<FamilyMemberPicker {...browse} />}
+    />
+  );
+}
+
+function WardrobeContent({ familyMemberId, memberPicker }: {
+  familyMemberId?: string;
+  memberPicker: ReactNode;
+}) {
+  const readOnly = !!familyMemberId;
   const searchParams = useSearchParams();
   const router = useRouter();
   const userTimezone = useUserTimezone();
@@ -343,6 +370,7 @@ export default function WardrobePage() {
   const neverSuggestedIds = new Set(preferences?.excluded_item_ids ?? []);
   const t = useTranslations('wardrobe');
   const tc = useTranslations('common');
+  const tb = useTranslations('family.browsing');
   const clothingTypes = useClothingTypes();
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
@@ -367,6 +395,7 @@ export default function WardrobePage() {
   );
   const [showFilters, setShowFilters] = useState(false);
   const [page, setPage] = useState(() => {
+    if (readOnly) return 1;
     const raw = Number(searchParams.get('page'));
     return Number.isInteger(raw) && raw > 0 ? raw : 1;
   });
@@ -398,13 +427,14 @@ export default function WardrobePage() {
   // Open item detail dialog from URL param (e.g. ?item=uuid from outfit pages)
   useEffect(() => {
     const itemParam = searchParams.get('item');
-    if (itemParam && !detailItemId) {
+    if (!readOnly && itemParam && !detailItemId) {
       setDetailItemId(itemParam);
     }
   }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep filters/page/sort in the URL so a refresh or shared link preserves them
   useEffect(() => {
+    if (readOnly) return;
     const params = new URLSearchParams(searchParams.toString());
 
     if (search) params.set('search', search); else params.delete('search');
@@ -419,7 +449,7 @@ export default function WardrobePage() {
     if (next !== searchParams.toString()) {
       router.replace(next ? `/dashboard/wardrobe?${next}` : '/dashboard/wardrobe', { scroll: false });
     }
-  }, [search, typeFilter, sortIndex, needsWash, favoriteFilter, page, pageSize, searchParams, router]);
+  }, [search, typeFilter, sortIndex, needsWash, favoriteFilter, page, pageSize, searchParams, router, readOnly]);
 
   const sortOption = SORT_OPTIONS[sortIndex];
 
@@ -439,9 +469,8 @@ export default function WardrobePage() {
   ].filter(Boolean).length;
 
   // Fetch items with automatic polling (faster when items are processing)
-  const { data, isLoading, error } = useItems(filters, page, pageSize);
-  const { data: taggingProgress } = useTaggingProgress();
-  const { data: itemTypes } = useItemTypes();
+  const { data, isLoading, error } = useItems(filters, page, pageSize, familyMemberId);
+  const { data: taggingProgress } = useTaggingProgress(!readOnly);
   const reanalyze = useReanalyzeItem();
   const cancelAnalysis = useCancelAnalysis();
   const bulkDelete = useBulkDeleteItems();
@@ -452,13 +481,14 @@ export default function WardrobePage() {
   const removeBackground = useRemoveBackground();
   const aiUiEnabled = useAiUiEnabled();
 
-  usePhotoJobRefresh(data?.items);
+  usePhotoJobRefresh(readOnly ? undefined : data?.items);
   const items = data?.items || [];
   const total = data?.total || 0;
+  const totalPages = Math.ceil(total / pageSize);
 
   // Get selected item: try from list first, then fetch individually (for deep-link from outfit pages)
   const listItem = detailItemId ? items.find((i) => i.id === detailItemId) || null : null;
-  const { data: fetchedItem } = useItem(detailItemId && !listItem ? detailItemId : '');
+  const { data: fetchedItem } = useItem(!readOnly && detailItemId && !listItem ? detailItemId : '');
   const detailItem = listItem || fetchedItem || null;
 
   // Wardrobe-wide, from the server: counting the current page only capped the
@@ -674,28 +704,30 @@ export default function WardrobePage() {
         <div className="min-w-0">
           <div className="flex items-center justify-between sm:justify-start gap-3">
             <h1 className="text-2xl font-bold tracking-tight">{t('title')}</h1>
-            <div className="flex items-center gap-1.5 sm:hidden">
-              <Button
-                onClick={() => setExportDialogOpen(true)}
-                variant="outline"
-                size="sm"
-                aria-label={t('actions.export')}
-              >
-                <Download className="h-4 w-4" />
-              </Button>
-              <Button
-                onClick={() => setAddDialogOpen(true)}
-                size="sm"
-                aria-label={t('actions.addItem')}
-              >
-                <Plus className="h-4 w-4" />
-              </Button>
-            </div>
+            {!readOnly && (
+              <div className="flex items-center gap-1.5 sm:hidden">
+                <Button
+                  onClick={() => setExportDialogOpen(true)}
+                  variant="outline"
+                  size="sm"
+                  aria-label={t('actions.export')}
+                >
+                  <Download className="h-4 w-4" />
+                </Button>
+                <Button
+                  onClick={() => setAddDialogOpen(true)}
+                  size="sm"
+                  aria-label={t('actions.addItem')}
+                >
+                  <Plus className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
           </div>
           <p className="text-sm text-muted-foreground">
             {t('itemCount', { count: total })}
           </p>
-          {(queuedCount > 0 || analyzingCount > 0 || errorCount > 0) && (
+          {!readOnly && (queuedCount > 0 || analyzingCount > 0 || errorCount > 0) && (
             <div className="flex items-center gap-2 mt-2">
               {analyzingCount > 0 && (
                 <Badge variant="secondary" className="gap-1 text-xs">
@@ -743,15 +775,20 @@ export default function WardrobePage() {
             </div>
           )}
         </div>
-        <div className="hidden sm:flex items-center gap-2">
-          <Button variant="outline" onClick={() => setExportDialogOpen(true)}>
-            <Download className="mr-2 h-4 w-4" />
-            {t('actions.export')}
-          </Button>
-          <Button onClick={() => setAddDialogOpen(true)}>
-            <Plus className="mr-2 h-4 w-4" />
-            {t('actions.addItem')}
-          </Button>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          {memberPicker}
+          {!readOnly && (
+            <div className="hidden sm:flex items-center gap-2">
+              <Button variant="outline" onClick={() => setExportDialogOpen(true)}>
+                <Download className="mr-2 h-4 w-4" />
+                {t('actions.export')}
+              </Button>
+              <Button onClick={() => setAddDialogOpen(true)}>
+                <Plus className="mr-2 h-4 w-4" />
+                {t('actions.addItem')}
+              </Button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -935,11 +972,13 @@ export default function WardrobePage() {
               {t('errors.clearFilters')}
             </Button>
           </div>
+        ) : readOnly ? (
+          <p className="py-16 text-center text-muted-foreground">{tb('noItems')}</p>
         ) : (
           <EmptyWardrobe onAddClick={() => setAddDialogOpen(true)} />
         )
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 pb-20">
+        <div className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 ${readOnly ? '' : 'pb-20'}`}>
           {items.map((item) => {
             // Determine if item is selected based on selection mode
             const isSelected = selection.mode === 'all'
@@ -950,12 +989,12 @@ export default function WardrobePage() {
                 key={item.id}
                 item={item}
                 selected={isSelected}
-                onSelect={handleSelect}
-                onRetry={aiUiEnabled ? handleRetry : undefined}
-                onRetryBackgroundRemoval={handleRetryBackgroundRemoval}
-                onCancelAnalysis={handleCancelAnalysis}
+                onSelect={readOnly ? undefined : handleSelect}
+                onRetry={!readOnly && aiUiEnabled ? handleRetry : undefined}
+                onRetryBackgroundRemoval={readOnly ? undefined : handleRetryBackgroundRemoval}
+                onCancelAnalysis={readOnly ? undefined : handleCancelAnalysis}
                 onClick={() => setDetailItemId(item.id)}
-                onDismissError={handleDismissError}
+                onDismissError={readOnly ? undefined : handleDismissError}
                 errorDismissed={dismissedErrors.has(`${item.id}:${item.updated_at}`)}
                 userTimezone={userTimezone}
                 neverSuggested={neverSuggestedIds.has(item.id)}
@@ -965,64 +1004,85 @@ export default function WardrobePage() {
         </div>
       )}
 
-      <BulkActionToolbar
-        selection={selection}
-        totalItems={total}
-        pageItems={items.length}
-        onSelectAll={handleSelectPage}
-        onSelectAllMatching={handleSelectAllMatching}
-        onClear={handleClearSelection}
-        onDelete={handleBulkDelete}
-        onReanalyze={aiUiEnabled ? handleBulkReanalyze : undefined}
-        onRotate={handleBulkRotate}
-        onRemoveBackground={handleBulkRemoveBackground}
-        onExport={() => setExportDialogOpen(true)}
-        isDeleting={bulkDelete.isPending}
-        isReanalyzing={bulkReanalyze.isPending}
-        isRotating={bulkRotate.isPending}
-        isRemovingBackground={bulkRemoveBackground.isPending}
-        variant="items"
-        pagination={{ page, pageSize, onPageChange: handlePageChange }}
-      />
+      {readOnly ? (
+        <>
+          {totalPages > 1 && (
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <Button variant="outline" disabled={page <= 1} onClick={() => handlePageChange(page - 1)}>
+                {tc('previousPage')}
+              </Button>
+              <span className="text-sm text-muted-foreground">
+                {tc('pageOf', { page, totalPages })}
+              </span>
+              <Button variant="outline" disabled={page >= totalPages} onClick={() => handlePageChange(page + 1)}>
+                {tc('nextPage')}
+              </Button>
+            </div>
+          )}
+          {detailItem && <SharedItemPreview item={detailItem} onClose={() => setDetailItemId(null)} />}
+        </>
+      ) : (
+        <>
+          <BulkActionToolbar
+            selection={selection}
+            totalItems={total}
+            pageItems={items.length}
+            onSelectAll={handleSelectPage}
+            onSelectAllMatching={handleSelectAllMatching}
+            onClear={handleClearSelection}
+            onDelete={handleBulkDelete}
+            onReanalyze={aiUiEnabled ? handleBulkReanalyze : undefined}
+            onRotate={handleBulkRotate}
+            onRemoveBackground={handleBulkRemoveBackground}
+            onExport={() => setExportDialogOpen(true)}
+            isDeleting={bulkDelete.isPending}
+            isReanalyzing={bulkReanalyze.isPending}
+            isRotating={bulkRotate.isPending}
+            isRemovingBackground={bulkRemoveBackground.isPending}
+            variant="items"
+            pagination={{ page, pageSize, onPageChange: handlePageChange }}
+          />
 
-      <ExportDialog
-        open={exportDialogOpen}
-        onOpenChange={setExportDialogOpen}
-        viewFilters={listFilters}
-        totalCount={total}
-        selection={selection.mode === 'none' ? null : getBulkParams()}
-        selectedCount={
-          selection.mode === 'all'
-            ? Math.max(0, total - selection.excludedIds.size)
-            : selection.selectedIds.size
-        }
-      />
-      <AddItemDialog open={addDialogOpen} onOpenChange={setAddDialogOpen} />
-      {aiUiEnabled && (
-        <AnalysisQueuePanel
-          open={queuePanelOpen}
-          onOpenChange={setQueuePanelOpen}
-          progress={taggingProgress}
-          onRetry={handleRetry}
-          retryPending={reanalyze.isPending}
-        />
-      )}
-      <ItemDetailDialog
-        item={detailItem}
-        open={!!detailItemId}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDetailItemId(null);
-            // Clear only the ?item= param, keep filters/page/sort intact
-            if (searchParams.has('item')) {
-              const params = new URLSearchParams(searchParams.toString());
-              params.delete('item');
-              const next = params.toString();
-              router.replace(next ? `/dashboard/wardrobe?${next}` : '/dashboard/wardrobe', { scroll: false });
+          <ExportDialog
+            open={exportDialogOpen}
+            onOpenChange={setExportDialogOpen}
+            viewFilters={listFilters}
+            totalCount={total}
+            selection={selection.mode === 'none' ? null : getBulkParams()}
+            selectedCount={
+              selection.mode === 'all'
+                ? Math.max(0, total - selection.excludedIds.size)
+                : selection.selectedIds.size
             }
-          }
-        }}
-      />
+          />
+          <AddItemDialog open={addDialogOpen} onOpenChange={setAddDialogOpen} />
+          {aiUiEnabled && (
+            <AnalysisQueuePanel
+              open={queuePanelOpen}
+              onOpenChange={setQueuePanelOpen}
+              progress={taggingProgress}
+              onRetry={handleRetry}
+              retryPending={reanalyze.isPending}
+            />
+          )}
+          <ItemDetailDialog
+            item={detailItem}
+            open={!!detailItemId}
+            onOpenChange={(open) => {
+              if (!open) {
+                setDetailItemId(null);
+                // Clear only the ?item= param, keep filters/page/sort intact
+                if (searchParams.has('item')) {
+                  const params = new URLSearchParams(searchParams.toString());
+                  params.delete('item');
+                  const next = params.toString();
+                  router.replace(next ? `/dashboard/wardrobe?${next}` : '/dashboard/wardrobe', { scroll: false });
+                }
+              }
+            }}
+          />
+        </>
+      )}
     </div>
   );
 }

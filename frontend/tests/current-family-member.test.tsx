@@ -30,6 +30,7 @@ const family: Family = {
   id: 'family',
   name: 'Household',
   family_feed_enabled: true,
+  family_browsing_enabled: false,
   invite_code: 'code',
   pending_invites: [],
   created_at: '2026-01-01T00:00:00Z',
@@ -248,5 +249,26 @@ describe('family feed setting', () => {
     expect(replaceRoute).toHaveBeenCalledWith('/dashboard/family')
     expect(useFamilyOutfits).toHaveBeenLastCalledWith(undefined)
     expect(screen.queryByText('feed.title')).not.toBeInTheDocument()
+  })
+})
+
+describe('family browsing setting', () => {
+  it('lets an admin enable browsing while the feed is off', () => {
+    mockProfile(profileOfAdmin)
+    mockFamily({ ...family, family_feed_enabled: false })
+    renderPage(FamilyPage)
+
+    const toggle = screen.getByRole('switch', { name: 'browsing.enable' })
+    expect(toggle).not.toBeChecked()
+    fireEvent.click(toggle)
+
+    expect(useUpdateFamily().mutate).toHaveBeenCalledWith({ family_browsing_enabled: true })
+  })
+
+  it('hides the browsing switch from other members', () => {
+    mockProfile({ ...profileOfAdmin, data: { id: 'member' } })
+    renderPage(FamilyPage)
+
+    expect(screen.queryByRole('switch', { name: 'browsing.enable' })).not.toBeInTheDocument()
   })
 })

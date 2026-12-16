@@ -47,6 +47,10 @@ class Family(Base):
         """Preserve the feed for families created before this setting existed."""
         return self.settings.get("family_feed_enabled", True)
 
+    @property
+    def family_browsing_enabled(self) -> bool:
+        return self.settings.get("family_browsing_enabled", False)
+
 
 class FamilyInvite(Base):
     __tablename__ = "family_invites"

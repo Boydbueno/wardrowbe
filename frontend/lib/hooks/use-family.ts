@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { api, ApiError } from '@/lib/api';
 import { useSetTokenIfAvailable, applySessionToken } from '@/lib/hooks/use-session-token';
@@ -34,6 +35,24 @@ export function useCurrentFamilyMember(family: Family | null | undefined): {
   return { member: family?.members.find((m) => m.id === profile?.id), isPending, isError };
 }
 
+export function useFamilyBrowse() {
+  const { data: family } = useFamily();
+  const { member } = useCurrentFamilyMember(family);
+  const [selectedMemberId, selectFamilyMember] = useState<string>();
+  const familyMembers = family?.family_browsing_enabled && member
+    ? family.members.filter(({ id }) => id !== member.id)
+    : undefined;
+  const familyMemberId = familyMembers?.some(({ id }) => id === selectedMemberId)
+    ? selectedMemberId
+    : undefined;
+
+  useEffect(() => {
+    if (selectedMemberId && !familyMemberId) selectFamilyMember(undefined);
+  }, [selectedMemberId, familyMemberId]);
+
+  return { familyMembers, familyMemberId, selectFamilyMember };
+}
+
 export function useCreateFamily() {
   const queryClient = useQueryClient();
   const { data: session } = useSession();
@@ -54,7 +73,7 @@ export function useUpdateFamily() {
   const { data: session } = useSession();
 
   return useMutation({
-    mutationFn: async (changes: Partial<Pick<Family, 'name' | 'family_feed_enabled'>>) => {
+    mutationFn: async (changes: Partial<Pick<Family, 'name' | 'family_feed_enabled' | 'family_browsing_enabled'>>) => {
       applySessionToken(session);
       return api.patch<Family>('/families/me', changes);
     },
@@ -62,6 +81,9 @@ export function useUpdateFamily() {
       queryClient.setQueryData(queryKeys.family, family);
       if (!family.family_feed_enabled) {
         queryClient.removeQueries({ queryKey: queryKeys.familyOutfits.all });
+      }
+      if (!family.family_browsing_enabled) {
+        queryClient.removeQueries({ queryKey: queryKeys.familyBrowse });
       }
       return queryClient.invalidateQueries({ queryKey: queryKeys.family });
     },
@@ -108,6 +130,7 @@ export function useLeaveFamily() {
       return api.post<{ message: string }>('/families/me/leave');
     },
     onSuccess: () => {
+      queryClient.removeQueries({ queryKey: queryKeys.familyBrowse });
       queryClient.invalidateQueries({ queryKey: queryKeys.family });
     },
   });

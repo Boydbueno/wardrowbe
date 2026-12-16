@@ -7,7 +7,7 @@ import { api } from '@/lib/api'
 import { queryKeys } from '@/lib/hooks/query-keys'
 import { useBulkDeleteOutfits } from '@/lib/hooks/use-outfits'
 
-const nav = vi.hoisted(() => ({ params: new URLSearchParams() }))
+const nav = vi.hoisted(() => ({ params: new URLSearchParams(), familyBrowsing: false }))
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn(), back: vi.fn() }),
@@ -27,7 +27,15 @@ function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
-  client.setQueryData(['user-profile'], { timezone: 'UTC' })
+  client.setQueryData(['user-profile'], { id: 'viewer-id', timezone: 'UTC' })
+  client.setQueryData(queryKeys.family, {
+    family_feed_enabled: false,
+    family_browsing_enabled: nav.familyBrowsing,
+    members: [
+      { id: 'viewer-id', display_name: 'Viewer' },
+      { id: 'family-member-id', display_name: 'Family member' },
+    ],
+  })
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>
 }
 
@@ -41,6 +49,7 @@ afterEach(() => {
   vi.mocked(api.get).mockReset()
   vi.mocked(api.post).mockReset()
   nav.params = new URLSearchParams()
+  nav.familyBrowsing = false
 })
 
 describe('outfits load more', () => {
@@ -235,5 +244,41 @@ describe('lookbook wear sort', () => {
     render(<OutfitsPage />, { wrapper })
 
     expect(screen.queryByRole('combobox', { name: 'sort.label' })).not.toBeInTheDocument()
+  })
+})
+
+describe('family outfits', () => {
+  it('switches to another member’s outfits with the feed off and restores the owner view', async () => {
+    nav.familyBrowsing = true
+    vi.mocked(api.get).mockImplementation(async (_path, options) => {
+      const scoped = options?.params?.browse_family_member_id === 'family-member-id'
+      return {
+        outfits: scoped ? [{ id: 'pending-suggestion', status: 'pending' }] : [{ id: 'own-outfit' }],
+        total: 1,
+        page: 1,
+        page_size: 20,
+        has_more: false,
+      }
+    })
+
+    render(<OutfitsPage />, { wrapper })
+    expect(await screen.findByText('own-outfit')).toBeInTheDocument()
+
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'viewer' }), { key: 'Enter' })
+    fireEvent.click(screen.getByRole('option', { name: 'Family member' }))
+
+    expect(await screen.findByText('pending-suggestion')).toBeInTheDocument()
+    expect(screen.queryByText('own-outfit')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'newOutfit' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'bulkActions.select' })).not.toBeInTheDocument()
+    expect(api.get).toHaveBeenCalledWith('/outfits', {
+      params: expect.objectContaining({ browse_family_member_id: 'family-member-id', date_from: expect.any(String) }),
+    })
+
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'viewer' }), { key: 'Enter' })
+    fireEvent.click(screen.getByRole('option', { name: 'mine' }))
+
+    expect(await screen.findByText('own-outfit')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'newOutfit' })).toBeInTheDocument()
   })
 })

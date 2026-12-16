@@ -11,6 +11,14 @@
     "openFeed": "Apri feed famiglia",
     "title": "Outfit di famiglia"
   },
+  "browsing": {
+    "enable": "Abilita la consultazione in famiglia",
+    "description": "I membri della famiglia possono vedere i guardaroba e gli outfit degli altri, inclusi i suggerimenti in sospeso.",
+    "viewer": "Scegli di chi vedere il guardaroba o gli outfit",
+    "noItems": "Questo guardaroba è vuoto.",
+    "noOutfits": "Nessun outfit da mostrare.",
+    "mine": "I miei"
+  },
   "feed": {
     "lookbook": "Lookbook",
     "noFamily": {

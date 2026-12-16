@@ -35,6 +35,7 @@ class FamilyResponse(BaseModel):
     name: str
     invite_code: str
     family_feed_enabled: bool
+    family_browsing_enabled: bool
     members: list[FamilyMember] = []
     pending_invites: list[PendingInvite] = []
     created_at: datetime
@@ -47,6 +48,7 @@ class FamilyCreate(BaseModel):
 class FamilyUpdate(BaseModel):
     name: SingleLineName | None = Field(None, min_length=1, max_length=100)
     family_feed_enabled: bool | None = None
+    family_browsing_enabled: bool | None = None
 
 
 class FamilyCreateResponse(BaseModel):

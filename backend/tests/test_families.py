@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import create_access_token
 from app.config import Settings
-from app.models import Family, Outfit, User
+from app.models import ClothingItem, Family, Outfit, User
+from app.models.outfit import OutfitSource, OutfitStatus
 from app.services.notification_providers import EmailProvider
 from tests.identity_helpers import add_users_with_identities
 
@@ -181,3 +182,130 @@ async def test_family_admin_can_toggle_feed_and_member_access(
     assert (await client.get(feed_url, headers=member_headers)).status_code == 200
     assert (await client.get(ratings_url, headers=member_headers)).json()[0]["rating"] == 4
     assert (await client.delete(rating_url, headers=member_headers)).status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_family_browsing_is_opt_in_read_only_and_independent_of_feed(
+    client: AsyncClient, test_user: User, auth_headers: dict[str, str], db_session: AsyncSession
+):
+    family_url = "/api/v1/families/me"
+    created = await client.post(
+        "/api/v1/families", json={"name": "Household"}, headers=auth_headers
+    )
+    assert created.status_code == 201
+    member, outsider = (
+        User(
+            external_id=f"{name}-{uuid4()}",
+            email=f"{name}-{uuid4()}@example.com",
+            display_name=name,
+            timezone="UTC",
+            is_active=True,
+        )
+        for name in ("Member", "Outsider")
+    )
+    identity, outsider_identity = await add_users_with_identities(db_session, member, outsider)
+    member_headers = {"Authorization": f"Bearer {create_access_token(member.id, identity.id)}"}
+    outsider_headers = {
+        "Authorization": f"Bearer {create_access_token(outsider.id, outsider_identity.id)}"
+    }
+    active = ClothingItem(
+        user_id=test_user.id,
+        type="top",
+        image_path=f"{test_user.id}/top.jpg",
+    )
+    archived = ClothingItem(
+        user_id=test_user.id, type="shoes", image_path=f"{test_user.id}/shoes.jpg", is_archived=True
+    )
+    suggested = Outfit(
+        user_id=test_user.id,
+        occasion="casual",
+        scheduled_for=date.today(),
+        status=OutfitStatus.pending,
+        source=OutfitSource.scheduled,
+    )
+    lookbook = Outfit(user_id=test_user.id, occasion="casual", source=OutfitSource.manual)
+    db_session.add_all([active, archived, suggested, lookbook])
+    await db_session.commit()
+
+    response = await client.post(
+        "/api/v1/families/join",
+        json={"invite_code": created.json()["invite_code"]},
+        headers=member_headers,
+    )
+    assert response.status_code == 200
+    browse_params = {"browse_family_member_id": str(test_user.id)}
+    item_list, outfit_list = "/api/v1/items", "/api/v1/outfits"
+    browse_urls = (item_list, outfit_list)
+    family = (await client.get(family_url, headers=member_headers)).json()
+    assert family["family_browsing_enabled"] is False
+    assert family["family_feed_enabled"] is True
+
+    for url in browse_urls:
+        response = await client.get(url, params=browse_params, headers=member_headers)
+        assert response.status_code == 403
+        assert response.json()["error_code"] == "FAMILY_BROWSING_DISABLED"
+
+    response = await client.patch(
+        family_url, json={"family_browsing_enabled": True}, headers=member_headers
+    )
+    assert response.status_code == 403
+    assert response.json()["error_code"] == "FAMILY_ADMIN_REQUIRED"
+
+    for changes in ({"family_feed_enabled": False}, {"family_browsing_enabled": True}):
+        response = await client.patch(family_url, json=changes, headers=auth_headers)
+        assert response.status_code == 200
+    assert response.json()["family_feed_enabled"] is False
+    assert response.json()["family_browsing_enabled"] is True
+
+    response = await client.get(item_list, params=browse_params, headers=member_headers)
+    assert response.status_code == 200
+    (item,) = response.json()["items"]
+    assert item["id"] == str(active.id)
+    assert "sig=" in item["image_url"]
+
+    response = await client.get(outfit_list, params=browse_params, headers=member_headers)
+    assert response.status_code == 200
+    assert {outfit["id"] for outfit in response.json()["outfits"]} == {
+        str(suggested.id),
+        str(lookbook.id),
+    }
+    response = await client.get(
+        outfit_list,
+        params={**browse_params, "date_from": date.today().isoformat()},
+        headers=member_headers,
+    )
+    (outfit,) = response.json()["outfits"]
+    assert outfit["id"] == str(suggested.id)
+    assert outfit["status"] == "pending"
+
+    for url in browse_urls:
+        response = await client.get(url, params=browse_params, headers=outsider_headers)
+        assert response.status_code == 403
+        assert response.json()["error_code"] == "NOT_IN_FAMILY"
+        response = await client.get(
+            url, params={"browse_family_member_id": str(outsider.id)}, headers=member_headers
+        )
+        assert response.status_code == 403
+        assert response.json()["error_code"] == "MEMBER_NOT_IN_FAMILY"
+
+    response = await client.get(
+        outfit_list, params={"family_member_id": str(test_user.id)}, headers=member_headers
+    )
+    assert response.status_code == 403
+    assert response.json()["error_code"] == "FAMILY_FEED_DISABLED"
+    response = await client.patch(
+        f"{item_list}/{active.id}", json={"name": "Changed"}, headers=member_headers
+    )
+    assert response.status_code == 404
+    response = await client.delete(f"{outfit_list}/{suggested.id}", headers=member_headers)
+    assert response.status_code == 404
+
+    response = await client.patch(
+        family_url, json={"family_browsing_enabled": False}, headers=auth_headers
+    )
+    assert response.json()["family_browsing_enabled"] is False
+    for url in browse_urls:
+        response = await client.get(url, params=browse_params, headers=member_headers)
+        assert response.status_code == 403
+        assert response.json()["error_code"] == "FAMILY_BROWSING_DISABLED"
+        assert (await client.get(url, headers=auth_headers)).status_code == 200
