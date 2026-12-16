@@ -173,6 +173,7 @@ function OutfitsPageContent({ familyMemberId, memberPicker }: {
   const t = useTranslations('outfits');
   const tb = useTranslations('family.browsing');
   const tc = useTranslations('common');
+  const tn = useTranslations('nav');
   const locale = useLocale();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -445,8 +446,8 @@ function OutfitsPageContent({ familyMemberId, memberPicker }: {
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">{t('title')}</h1>
-          <p className="text-muted-foreground">{t('subtitle')}</p>
+          <h1 className="text-2xl font-bold tracking-tight">{readOnly ? tn('outfits') : t('title')}</h1>
+          {!readOnly && <p className="text-muted-foreground">{t('subtitle')}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {memberPicker}

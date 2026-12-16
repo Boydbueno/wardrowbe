@@ -371,6 +371,7 @@ function WardrobeContent({ familyMemberId, memberPicker }: {
   const t = useTranslations('wardrobe');
   const tc = useTranslations('common');
   const tb = useTranslations('family.browsing');
+  const tn = useTranslations('nav');
   const clothingTypes = useClothingTypes();
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
@@ -703,7 +704,7 @@ function WardrobeContent({ familyMemberId, memberPicker }: {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex items-center justify-between sm:justify-start gap-3">
-            <h1 className="text-2xl font-bold tracking-tight">{t('title')}</h1>
+            <h1 className="text-2xl font-bold tracking-tight">{readOnly ? tn('wardrobe') : t('title')}</h1>
             {!readOnly && (
               <div className="flex items-center gap-1.5 sm:hidden">
                 <Button
@@ -725,7 +726,7 @@ function WardrobeContent({ familyMemberId, memberPicker }: {
             )}
           </div>
           <p className="text-sm text-muted-foreground">
-            {t('itemCount', { count: total })}
+            {readOnly ? tc('itemCount', { count: total }) : t('itemCount', { count: total })}
           </p>
           {!readOnly && (queuedCount > 0 || analyzingCount > 0 || errorCount > 0) && (
             <div className="flex items-center gap-2 mt-2">

@@ -263,11 +263,13 @@ describe('family outfits', () => {
 
     render(<OutfitsPage />, { wrapper })
     expect(await screen.findByText('own-outfit')).toBeInTheDocument()
+    expect(screen.getByText('subtitle')).toBeInTheDocument()
 
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'viewer' }), { key: 'Enter' })
     fireEvent.click(screen.getByRole('option', { name: 'Family member' }))
 
     expect(await screen.findByText('pending-suggestion')).toBeInTheDocument()
+    expect(screen.queryByText('subtitle')).not.toBeInTheDocument()
     expect(screen.queryByText('own-outfit')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'newOutfit' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'bulkActions.select' })).not.toBeInTheDocument()

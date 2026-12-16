@@ -125,6 +125,7 @@ describe('family wardrobe', () => {
     render(<WardrobePage />)
 
     expect(listed.useItems).toHaveBeenLastCalledWith(expect.anything(), 1, expect.any(Number), 'family-member')
+    expect(screen.getByRole('heading', { name: 'wardrobe', level: 1 })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'actions.addItem' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'actions.export' })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
