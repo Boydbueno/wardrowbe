@@ -248,7 +248,7 @@ NODE_EXTRA_CA_CERTS: "/certs/internal-ca.pem"
 
 ### Storage
 
-The uploads PVC defaults to 10Gi. Adjust in `backend.yaml`:
+For local photo storage, the uploads PVC defaults to 10Gi. Adjust in `backend.yaml`:
 
 ```yaml
 spec:
@@ -256,6 +256,12 @@ spec:
     requests:
       storage: 50Gi  # Increase as needed
 ```
+
+For Amazon S3, set `IMAGE_STORAGE_BACKEND=s3` and the bucket, region, and optional
+prefix in `wardrobe-config`. The API and both workers load that ConfigMap. Give
+all three workloads an IAM role or use a Kubernetes Secret for AWS environment
+credentials. Keep uploads mounted until the existing photos have been copied
+and verified. [Photo storage and cutover guide](../README.md#photo-storage)
 
 ## Troubleshooting
 
