@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 
 from app.database import DbSession
 from app.models import User
+from app.models.item import ImageDeletion
 from app.services.family_service import FamilyService
 from app.services.image_service import IMAGE_MIME_TYPES, ImageService
 from app.utils.auth import get_current_user_optional
@@ -66,6 +67,9 @@ async def get_image(
         raise CodedHTTPException(status.HTTP_400_BAD_REQUEST, "INVALID_IMAGE_PATH", "Invalid path")
 
     if not image_path.exists():
+        raise CodedHTTPException(status.HTTP_404_NOT_FOUND, "IMAGE_NOT_FOUND", "Image not found")
+
+    if await db.get(ImageDeletion, path):
         raise CodedHTTPException(status.HTTP_404_NOT_FOUND, "IMAGE_NOT_FOUND", "Image not found")
 
     ext = filename.rsplit(".", 1)[-1].lower()

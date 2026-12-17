@@ -208,25 +208,15 @@ class ImageService:
         """Get full path for an image."""
         return self.storage_path / relative_path
 
-    def delete_superseded(
-        self, old: Mapping[str, str | None], new: Mapping[str, str | None]
-    ) -> None:
-        """Delete the files of the columns `new` rewrites that `new` no longer names.
-
-        Columns `new` leaves out (a rotate keeps the backup) are untouched. Call it
-        only after `new` is committed, so a failed commit never leaves a row
-        pointing at a deleted file.
-        """
-        kept = {path for path in new.values() if path}
-        self.delete_images({key: old[key] for key in new if key in old and old[key] not in kept})
-
     def delete_images(self, paths: Mapping[str, str | None]) -> None:
-        """Delete all image files for an item."""
+        """Idempotently delete the named image files beneath the storage directory."""
+        root = self.storage_path.resolve()
         for path in paths.values():
             if path:
                 full_path = self.storage_path / path
-                if full_path.exists():
-                    full_path.unlink()
+                if not full_path.resolve().is_relative_to(root):
+                    raise ValueError(f"Invalid image path: {path}")
+                full_path.unlink(missing_ok=True)
 
     def validate_image(self, image_data: bytes, content_type: str) -> bool:
         """Validate image data and content type."""

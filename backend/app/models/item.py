@@ -226,3 +226,12 @@ class ItemImage(Base):
 
     # Relationships
     item: Mapped["ClothingItem"] = relationship("ClothingItem", back_populates="additional_images")
+
+
+class ImageDeletion(Base):
+    __tablename__ = "image_deletions"
+
+    key: Mapped[str] = mapped_column(String(500), primary_key=True)
+    retry_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), index=True
+    )

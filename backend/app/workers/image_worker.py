@@ -1,9 +1,12 @@
 import logging
 
+from arq import cron
+
 from app.config import get_settings
 from app.logging_config import configure_logging
+from app.services.image_cleanup import delete_pending_images
 from app.workers.background_removal import remove_item_background_job
-from app.workers.db import close_db, init_db
+from app.workers.db import close_db, get_db_session, init_db
 from app.workers.queues import IMAGE_QUEUE
 from app.workers.rotation import rotate_item_image_job
 from app.workers.settings import get_redis_settings
@@ -22,6 +25,12 @@ async def shutdown(ctx: dict) -> None:
     await close_db(ctx)
 
 
+async def retry_image_deletions(ctx: dict) -> None:
+    """Retry image deletions that survived the original request or job."""
+    async with get_db_session(ctx) as db:
+        await delete_pending_images(db)
+
+
 class ImageWorkerSettings:
     """Local image work, kept off arq:tagging.
 
@@ -35,6 +44,7 @@ class ImageWorkerSettings:
         rotate_item_image_job,
         remove_item_background_job,
     ]
+    cron_jobs = [cron(retry_image_deletions, minute=set(range(0, 60, 5)))]
 
     on_startup = startup
     on_shutdown = shutdown
