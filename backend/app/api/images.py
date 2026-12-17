@@ -1,14 +1,20 @@
+import asyncio
 import re
+from datetime import UTC
+from email.utils import format_datetime
+from hashlib import sha256
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 
 from app.database import DbSession
 from app.models import User
+from app.models.item import ImageDeletion
 from app.services.family_service import FamilyService
-from app.services.image_service import IMAGE_MIME_TYPES, ImageService
+from app.services.image_service import IMAGE_MIME_TYPES
+from app.services.object_store import InvalidObjectKey, get_object_store
 from app.utils.auth import get_current_user_optional
 from app.utils.errors import CodedHTTPException
 from app.utils.signed_urls import verify_signature
@@ -26,7 +32,8 @@ async def get_image(
     current_user: Annotated[User | None, Depends(get_current_user_optional)] = None,
     expires: str | None = Query(None),
     sig: str | None = Query(None),
-) -> FileResponse:
+) -> Response:
+    """Serve a stored photo after checking its signature or the viewer's access."""
     try:
         UUID(user_id)
     except ValueError as e:
@@ -59,22 +66,29 @@ async def get_image(
     if not can_access:
         raise CodedHTTPException(status.HTTP_401_UNAUTHORIZED, "ACCESS_DENIED", "Access denied")
 
-    image_service = ImageService()
-    image_path = image_service.get_image_path(path)
-
-    if not image_path.resolve().is_relative_to(image_service.storage_path.resolve()):
-        raise CodedHTTPException(status.HTTP_400_BAD_REQUEST, "INVALID_IMAGE_PATH", "Invalid path")
-
-    if not image_path.exists():
-        raise CodedHTTPException(status.HTTP_404_NOT_FOUND, "IMAGE_NOT_FOUND", "Image not found")
+    try:
+        if await db.get(ImageDeletion, path):
+            raise FileNotFoundError(path)
+        image = await asyncio.to_thread(get_object_store().read_with_metadata, path)
+    except InvalidObjectKey as e:
+        raise CodedHTTPException(
+            status.HTTP_400_BAD_REQUEST, "INVALID_IMAGE_PATH", "Invalid path"
+        ) from e
+    except (FileNotFoundError, IsADirectoryError) as e:
+        raise CodedHTTPException(
+            status.HTTP_404_NOT_FOUND, "IMAGE_NOT_FOUND", "Image not found"
+        ) from e
 
     ext = filename.rsplit(".", 1)[-1].lower()
     content_type = IMAGE_MIME_TYPES.get(f".{ext}", "image/jpeg")
 
-    return FileResponse(
-        path=str(image_path),
+    return Response(
+        content=image.content,
         media_type=content_type,
         headers={
             "Cache-Control": "private, max-age=3600, must-revalidate",
+            # The same image can have different wire encodings through the proxy.
+            "ETag": f'W/"{sha256(image.content).hexdigest()}"',
+            "Last-Modified": format_datetime(image.last_modified.astimezone(UTC), usegmt=True),
         },
     )

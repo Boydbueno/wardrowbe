@@ -8,7 +8,8 @@ from sqlalchemy import case, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.item import ClothingItem, ItemStatus
-from app.services.image_service import ImageService
+from app.services.image_cleanup import commit_image_changes
+from app.services.image_service import superseded_image_keys
 from app.services.item_service import IMAGE_PATH_COLUMNS, status_unless_archived
 
 logger = logging.getLogger(__name__)
@@ -56,7 +57,6 @@ async def _finish(db: AsyncSession, item_id: UUID, job_id: str, final_status: It
             ai_job_id=None,
         )
     )
-    await db.commit()
 
 
 async def _fail(db: AsyncSession, item_id: UUID, job_id: str) -> None:
@@ -120,10 +120,11 @@ async def run_image_job(
         )
         await _finish(db, item_uuid, job_id, ItemStatus(final_status))
         if swapped.rowcount:
-            ImageService().delete_superseded(started, written)
+            removed_keys = superseded_image_keys(started, written)
         else:
             logger.info(f"Dropping {label} result for item {item_id}: its photo changed meanwhile")
-            ImageService().delete_superseded(written, started)
+            removed_keys = superseded_image_keys(written, started)
+        await commit_image_changes(db, removed_keys)
         return {"status": "success", "item_id": item_id}
     finally:
         await db.close()

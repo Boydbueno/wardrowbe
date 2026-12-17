@@ -1,0 +1,51 @@
+import asyncio
+import logging
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.item import ImageDeletion
+from app.services.object_store import InvalidObjectKey, get_object_store
+
+logger = logging.getLogger(__name__)
+
+
+async def commit_image_changes(db: AsyncSession, removed_keys: set[str]) -> None:
+    """Record deletes in the transaction that removes the image references."""
+    if removed_keys:
+        await db.execute(
+            insert(ImageDeletion)
+            .values([{"key": key} for key in sorted(removed_keys)])
+            .on_conflict_do_nothing(index_elements=[ImageDeletion.key])
+        )
+    await db.commit()
+    if removed_keys:
+        # Try immediately so old signed URLs stop serving the deleted photo. The
+        # image worker can pick up the committed records if this attempt fails.
+        try:
+            async with AsyncSession(bind=db.bind) as cleanup_db:
+                await delete_pending_images(cleanup_db, removed_keys)
+        except Exception:
+            logger.exception("Could not run immediate image cleanup")
+
+
+async def delete_pending_images(db: AsyncSession, keys: set[str] | None = None) -> None:
+    """Delete due objects, preserving failed attempts for the next retry."""
+    pending = select(ImageDeletion).where(ImageDeletion.retry_at <= func.now())
+    if keys is None:
+        pending = pending.order_by(ImageDeletion.retry_at, ImageDeletion.key).limit(100)
+    else:
+        pending = pending.where(ImageDeletion.key.in_(keys))
+    rows = (await db.scalars(pending.with_for_update(skip_locked=True))).all()
+    store = get_object_store()
+    for row in rows:
+        try:
+            await asyncio.to_thread(store.delete, row.key)
+        except (OSError, InvalidObjectKey):
+            logger.exception("Could not delete image %s", row.key)
+            row.retry_at = datetime.now(UTC) + timedelta(minutes=5)
+        else:
+            await db.delete(row)
+    await db.commit()

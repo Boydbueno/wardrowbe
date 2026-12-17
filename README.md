@@ -358,6 +358,16 @@ Set the same `REDIS_URL` on the API and both workers. The bundled Compose files 
 
 See [.env.example](.env.example) for all options.
 
+### Photo storage
+
+Wardrobe photos, their display variants, and undo backups are stored on disk under
+`STORAGE_PATH`. The API and both workers must use the same path and shared uploads
+volume. Existing installations can keep that volume and its files when upgrading.
+
+The app records photo cleanup in PostgreSQL and removes files after the database
+change commits. The image worker retries failed deletions. The normal
+[upgrade migration](#upgrading) creates the table used to track pending cleanup.
+
 ### Authentication
 
 - **Development Mode** (default): Simple email/name login, no setup required

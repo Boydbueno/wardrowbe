@@ -1,7 +1,6 @@
 import asyncio
 import logging
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -20,6 +19,7 @@ from app.services.ai_service import (
     repeats_identically,
 )
 from app.services.item_service import status_unless_archived
+from app.services.object_store import get_object_store
 from app.utils.errors import Coded
 from app.utils.locale import DEFAULT_LOCALE
 from app.workers.db import get_db_session
@@ -181,13 +181,7 @@ def _failure_code(exc: BaseException) -> dict[str, Any]:
     return {"error_code": "AI_ANALYSIS_FAILED", "error_params": {}}
 
 
-def analysis_failure(exc: BaseException, photo: Path) -> dict[str, Any]:
-    if (
-        isinstance(exc, FileNotFoundError)
-        and exc.filename is not None
-        and Path(exc.filename) == photo
-    ):
-        return dict(MISSING_PHOTO_FAILURE)
+def analysis_failure(exc: BaseException) -> dict[str, Any]:
     return {"error": str(exc) or type(exc).__name__, **_failure_code(exc)}
 
 
@@ -248,7 +242,7 @@ async def tag_item_image(
     Args:
         ctx: arq context
         item_id: UUID of the item to tag
-        image_path: Path to the image file
+        image_path: Queued object key, or a full path from an older producer
         replace: overwrite the AI's earlier tags (except those a person edited) instead
             of only filling the empty ones
 
@@ -262,7 +256,6 @@ async def tag_item_image(
         await mark_item_tagging_skipped(ctx, item_id)
         return {"status": "skipped", "reason": "vision disabled", "item_id": item_id}
 
-    path = Path(image_path)
     try:
         # Get user's AI endpoints from preferences, and mark this attempt as started
         ai_endpoints = None
@@ -275,15 +268,21 @@ async def tag_item_image(
             if item is None:
                 raise ItemVanishedError(f"Item {item_id} not visible to worker")
 
-            # The queued path predates any photo change since queueing; a background
-            # removal leaves the old file behind as the backup, so existence proves nothing.
-            current = (
-                Path(get_settings().storage_path) / item.image_path if item.image_path else None
-            )
-            if current and current.exists():
-                path = current
-            if not path.exists():
-                logger.error(f"Image not found for item {item_id}: {path}")
+            # The database may name a newer photo. Older producers queued a full path,
+            # so use only its owner folder and filename for the fallback.
+            store = get_object_store()
+            queued_key = "/".join(image_path.replace("\\", "/").split("/")[-2:])
+            try:
+                try:
+                    photo = await asyncio.to_thread(store.read, item.image_path)
+                except FileNotFoundError:
+                    if queued_key == item.image_path or not queued_key.startswith(
+                        f"{item.user_id}/"
+                    ):
+                        raise
+                    photo = await asyncio.to_thread(store.read, queued_key)
+            except FileNotFoundError:
+                logger.error("Image not found for item %s: %s", item_id, item.image_path)
                 await update_item_status_to_error(ctx, item_id, dict(MISSING_PHOTO_FAILURE))
                 return {"status": "error", "error": "Image not found"}
 
@@ -315,7 +314,7 @@ async def tag_item_image(
         # Analyze with AI (uses custom endpoints if available)
         ai_service = AIService(endpoints=ai_endpoints)
         tags = await asyncio.wait_for(
-            ai_service.analyze_image(path, locale=locale), timeout=_tagging_call_budget(ai_service)
+            ai_service.analyze_image(photo, locale=locale), timeout=_tagging_call_budget(ai_service)
         )
 
         logger.info(
@@ -459,7 +458,7 @@ async def tag_item_image(
         # as success. arq only reschedules on Retry, so a plain re-raise would
         # surface the failure but still never retry.
         if _is_final_attempt(ctx) or repeats_identically(e):
-            await update_item_status_to_error(ctx, item_id, analysis_failure(e, path))
+            await update_item_status_to_error(ctx, item_id, analysis_failure(e))
             raise
         await clear_ai_started_at(ctx, item_id)
         raise Retry(defer=retry_delay_seconds(ctx)) from e

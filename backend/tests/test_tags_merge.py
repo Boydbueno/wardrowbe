@@ -18,7 +18,6 @@ Split these classes into test_items.py (1 and 2) and test_tagging_worker.py
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.item import ClothingItem, ItemStatus
@@ -26,6 +25,7 @@ from app.schemas.item import ItemTags, ItemUpdate
 from app.services.ai_service import ClothingTags
 from app.services.item_service import ItemService
 from app.workers import tagging
+from tests.image_helpers import write_tagging_fixture
 
 # --------------------------------------------------------------------------
 # helpers
@@ -92,10 +92,8 @@ def stub_ai(monkeypatch):
 
 
 @pytest.fixture
-def item_image(tmp_path):
-    p = tmp_path / "item.jpg"
-    Image.new("RGB", (64, 64), "black").save(p)
-    return p
+def item_image(test_user):
+    return write_tagging_fixture(f"{test_user.id}/tagging-fixture.jpg")
 
 
 # --------------------------------------------------------------------------

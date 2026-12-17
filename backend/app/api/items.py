@@ -64,7 +64,8 @@ from app.schemas.item import (
     failure_reason,
 )
 from app.services.export_service import ExportService, ExportTooLargeError
-from app.services.image_service import ImageService
+from app.services.image_cleanup import commit_image_changes
+from app.services.image_service import IMAGE_FIELDS, ImageService, image_keys, superseded_image_keys
 from app.services.item_service import ImageJobClaim, ItemService, TagVocabularyError
 from app.utils.auth import get_current_user
 from app.utils.errors import CodedHTTPException, CodedValueError, http_error
@@ -285,11 +286,10 @@ async def create_item(
         try:
             redis = await create_pool(get_redis_settings())
             try:
-                full_image_path = str(image_service.get_image_path(image_paths["image_path"]))
                 job = await redis.enqueue_job(
                     "tag_item_image",
                     str(item.id),
-                    full_image_path,
+                    image_paths["image_path"],
                     _queue_name=TAGGING_QUEUE,
                 )
                 item.ai_job_id = job.job_id
@@ -456,13 +456,10 @@ async def bulk_create_items(
                     # `processing` whenever the AI is fast enough to win the race.
                     await db.commit()
                     try:
-                        full_image_path = str(
-                            image_service.get_image_path(image_paths["image_path"])
-                        )
                         job = await redis.enqueue_job(
                             "tag_item_image",
                             str(item.id),
-                            full_image_path,
+                            image_paths["image_path"],
                             _queue_name=TAGGING_QUEUE,
                         )
                         item.ai_job_id = job.job_id
@@ -500,7 +497,7 @@ async def bulk_create_items(
                 # and the files this iteration already wrote need cleanup or every
                 # retry of the same race leaks orphaned images on disk.
                 await db.rollback()
-                image_service.delete_images(image_paths)
+                await asyncio.to_thread(image_service.delete_images, image_paths)
                 existing_by_key = (
                     await item_service.find_by_upload_key(user_id, upload_key)
                     if upload_key is not None
@@ -548,36 +545,28 @@ async def bulk_delete_items(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> BulkDeleteResponse:
     item_service = ItemService(db)
-    image_service = ImageService()
+    user_id = current_user.id
     deleted = 0
     failed = 0
     errors: list[str] = []
 
     # Get item IDs to delete
     item_ids, next_cursor, has_more = await _resolve_bulk_item_ids(
-        item_service, current_user.id, request, "delete"
+        item_service, user_id, request, "delete"
     )
 
     for item_id in item_ids:
         try:
-            item = await item_service.get_by_id(item_id, current_user.id)
+            item = await item_service.get_by_id(item_id, user_id, for_update=True)
             if not item:
                 errors.append(f"Item {item_id} not found or not owned by user")
                 failed += 1
                 continue
 
-            image_service.delete_images(
-                {
-                    "image_path": item.image_path,
-                    "medium_path": item.medium_path,
-                    "thumbnail_path": item.thumbnail_path,
-                    "original_backup_path": item.original_image_path,
-                }
-            )
-
-            await item_service.delete(item)
+            await _delete_item_and_images(db, item_service, item)
             deleted += 1
         except Exception as e:
+            await db.rollback()
             logger.error(f"Failed to delete item {item_id}: {e}")
             errors.append(f"Failed to delete item {item_id}")
             failed += 1
@@ -717,15 +706,13 @@ async def bulk_analyze_items(
             "Failed to connect to job queue",
         ) from None
 
-    image_service = ImageService()
     try:
         for item, job_id in to_enqueue:
             try:
-                full_image_path = str(image_service.get_image_path(item.image_path))
                 job = await redis.enqueue_job(
                     "tag_item_image",
                     str(item.id),
-                    full_image_path,
+                    item.image_path,
                     _job_id=job_id,
                     _queue_name=TAGGING_QUEUE,
                 )
@@ -1346,6 +1333,20 @@ async def update_item(
     return ItemResponse.model_validate(item)
 
 
+def _item_photo_keys(photo: ClothingItem | ItemImage) -> set[str]:
+    return image_keys({field: getattr(photo, field, None) for field in IMAGE_FIELDS})
+
+
+async def _delete_item_and_images(
+    db: AsyncSession, item_service: ItemService, item: ClothingItem
+) -> None:
+    keys = _item_photo_keys(item)
+    for photo in item.additional_images:
+        keys.update(_item_photo_keys(photo))
+    await item_service.delete(item)
+    await commit_image_changes(db, keys)
+
+
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_item(
     item_id: UUID,
@@ -1353,22 +1354,12 @@ async def delete_item(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> None:
     item_service = ItemService(db)
-    item = await item_service.get_by_id(item_id, current_user.id)
+    item = await item_service.get_by_id(item_id, current_user.id, for_update=True)
 
     if not item:
         raise CodedHTTPException(status.HTTP_404_NOT_FOUND, "ITEM_NOT_FOUND", "Item not found")
 
-    image_service = ImageService()
-    image_service.delete_images(
-        {
-            "image_path": item.image_path,
-            "medium_path": item.medium_path,
-            "thumbnail_path": item.thumbnail_path,
-            "original_backup_path": item.original_image_path,
-        }
-    )
-
-    await item_service.delete(item)
+    await _delete_item_and_images(db, item_service, item)
 
 
 @router.post("/{item_id}/archive", response_model=ItemResponse)
@@ -1578,7 +1569,6 @@ async def trigger_ai_analysis(
         await db.commit()
         return {"status": "deferred", "reason": "vision disabled"}
 
-    image_service = ImageService()
     # Only sent when replacing, so a plain re-analysis enqueues exactly what it always did.
     job_options = {"replace": True} if replace else {}
 
@@ -1613,11 +1603,10 @@ async def trigger_ai_analysis(
         try:
             redis = await create_pool(get_redis_settings())
             try:
-                full_image_path = str(image_service.get_image_path(image_path))
                 enqueued = await redis.enqueue_job(
                     "tag_item_image",
                     str(item_id),
-                    full_image_path,
+                    image_path,
                     _job_id=job_id,
                     _queue_name=TAGGING_QUEUE,
                     **job_options,
@@ -1646,11 +1635,10 @@ async def trigger_ai_analysis(
 
         redis = await create_pool(get_redis_settings())
         try:
-            full_image_path = str(image_service.get_image_path(item.image_path))
             job = await redis.enqueue_job(
                 "tag_item_image",
                 str(item.id),
-                full_image_path,
+                item.image_path,
                 _queue_name=TAGGING_QUEUE,
                 **job_options,
             )
@@ -1756,8 +1744,7 @@ async def _rewrite_item_image(
         )
     written = await asyncio.to_thread(rewrite, current)
     await db.execute(update(ClothingItem).where(ClothingItem.id == item.id).values(**written))
-    await db.commit()
-    ImageService().delete_superseded(current, written)
+    await commit_image_changes(db, superseded_image_keys(current, written))
     await db.refresh(item, attribute_names=[*written, "updated_at"])
 
 
@@ -1938,7 +1925,7 @@ async def replace_item_image(
     item.thumbnail_path = image_paths["thumbnail_path"]
     item.image_hash = image_paths["image_hash"]
     item.original_image_path = None
-    await db.commit()
+    await commit_image_changes(db, image_keys(old_paths))
     await db.refresh(
         item,
         attribute_names=[
@@ -1950,10 +1937,6 @@ async def replace_item_image(
             "updated_at",
         ],
     )
-
-    # Old files are removed only after the new paths are committed, so a failed
-    # commit cannot leave the item pointing at deleted files
-    image_service.delete_images(old_paths)
 
     return ItemResponse.model_validate(item)
 
@@ -1968,7 +1951,7 @@ async def add_item_image(
     image: UploadFile = File(...),
 ) -> ItemImageResponse:
     item_service = ItemService(db)
-    item = await item_service.get_by_id(item_id, current_user.id)
+    item = await item_service.get_by_id(item_id, current_user.id, for_update=True)
 
     if not item:
         raise CodedHTTPException(status.HTTP_404_NOT_FOUND, "ITEM_NOT_FOUND", "Item not found")
@@ -2027,7 +2010,7 @@ async def delete_item_image(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> None:
     item_service = ItemService(db)
-    item = await item_service.get_by_id(item_id, current_user.id)
+    item = await item_service.get_by_id(item_id, current_user.id, for_update=True)
 
     if not item:
         raise CodedHTTPException(status.HTTP_404_NOT_FOUND, "ITEM_NOT_FOUND", "Item not found")
@@ -2040,18 +2023,9 @@ async def delete_item_image(
     if not item_image:
         raise CodedHTTPException(status.HTTP_404_NOT_FOUND, "IMAGE_NOT_FOUND", "Image not found")
 
-    # Delete image files
-    image_service_inst = ImageService()
-    image_service_inst.delete_images(
-        {
-            "image_path": item_image.image_path,
-            "medium_path": item_image.medium_path,
-            "thumbnail_path": item_image.thumbnail_path,
-        }
-    )
-
+    keys = _item_photo_keys(item_image)
     await db.delete(item_image)
-    await db.flush()
+    await commit_image_changes(db, keys)
 
 
 @router.patch("/{item_id}/images/reorder", response_model=list[ItemImageResponse])
@@ -2089,7 +2063,7 @@ async def set_primary_image(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> ItemResponse:
     item_service = ItemService(db)
-    item = await item_service.get_by_id(item_id, current_user.id)
+    item = await item_service.get_by_id(item_id, current_user.id, for_update=True)
 
     if not item:
         raise CodedHTTPException(status.HTTP_404_NOT_FOUND, "ITEM_NOT_FOUND", "Item not found")
