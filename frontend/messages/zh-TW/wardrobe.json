@@ -285,6 +285,7 @@
       "deleteImage": "刪除圖片",
       "findMatchingOutfits": "尋找搭配穿搭",
       "nextImage": "下一張圖片",
+      "showImage": "查看第 {current, number} 張圖片（共 {total, number} 張）",
       "previousImage": "上一張圖片",
       "reanalyzeAndReplace": "重新分析並取代 AI 標籤",
       "reanalyzeWithAI": "用 AI 重新分析",

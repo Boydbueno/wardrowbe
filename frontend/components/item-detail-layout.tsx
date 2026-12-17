@@ -137,6 +137,8 @@ export function ItemPhotoGallery({
                 <button
                   key={photo.id}
                   type="button"
+                  aria-label={t('titles.showImage', { current: index + 1, total: photos.length })}
+                  aria-pressed={index === currentIndex}
                   className={cn('w-1.5 h-1.5 rounded-full', index === currentIndex ? 'bg-white' : 'bg-white/50')}
                   onClick={() => onSelect(index)}
                 />
@@ -152,6 +154,8 @@ export function ItemPhotoGallery({
             <div key={photo.id} className="relative flex-shrink-0">
               <button
                 type="button"
+                aria-label={t('titles.showImage', { current: index + 1, total: photos.length })}
+                aria-pressed={index === currentIndex}
                 className={cn(
                   'relative w-12 h-12 rounded border-2 overflow-hidden',
                   index === currentIndex ? 'border-primary' : 'border-transparent',

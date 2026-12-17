@@ -309,8 +309,12 @@ describe('shared item detail dialog', () => {
       return source.searchParams.get('url') ?? source.pathname
     }
     expect(displayedPhoto()).toBe('/family-shirt.jpg')
+    const secondPhotoButtons = within(preview).getAllByRole('button', { name: 'Show image 2 of 2' })
+    expect(secondPhotoButtons).toHaveLength(2)
+    expect(secondPhotoButtons[0]).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(within(preview).getByRole('button', { name: detail.titles.nextImage }))
     expect(displayedPhoto()).toBe('/family-shirt-back.jpg')
+    expect(secondPhotoButtons[0]).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(within(preview).getByRole('button', { name: detail.titles.previousImage }))
     expect(displayedPhoto()).toBe('/family-shirt.jpg')
 

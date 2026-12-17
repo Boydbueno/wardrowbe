@@ -62,6 +62,7 @@
     "title": "{count}가지 코디 옵션"
   },
   "outfitPreview": {
+    "itemPosition": "전체 {total, number}개 중 {current, number}번째",
     "familyRatings": {
       "average": "(평균 {rating} <star></star>)",
       "noRatings": "아직 가족 평가가 없어요.",

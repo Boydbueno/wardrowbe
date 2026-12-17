@@ -4,7 +4,7 @@ import { useId } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Shirt } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { useInfiniteOutfits } from '@/lib/hooks/use-outfits';
 import { usePairings } from '@/lib/hooks/use-pairings';
@@ -36,6 +36,7 @@ function UsageList({ label, entries, hasMore, loadingMore, onLoadMore }: UsageLi
   const tc = useTranslations('common');
   const typeLabel = useTypeLabel();
   const locale = useLocale();
+  const format = useFormatter();
   const labelId = useId();
   const rowClass = '-mx-1.5 flex items-center gap-2 rounded-md px-1.5 py-1 text-xs transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
@@ -71,7 +72,7 @@ function UsageList({ label, entries, hasMore, loadingMore, onLoadMore }: UsageLi
                 {entry.scheduledFor ? formatDate(entry.scheduledFor, locale) : t('lookbook')}
               </span>
               <span className="sr-only">
-                {entry.items.map((item) => item.name || typeLabel(item.type)).join(', ')}
+                {format.list(entry.items.map((item) => item.name || typeLabel(item.type)), { type: 'conjunction' })}
               </span>
             </>
           );

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, ChevronLeft, ChevronRight, X, RotateCcw, RotateCw, Loader2, Users, Star, ExternalLink } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, X, RotateCcw, RotateCw, Loader2, Users, Star, ExternalLink, Shirt } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -14,13 +14,13 @@ import { OutfitStatusIcon } from '@/components/outfit-status';
 import { type Outfit } from '@/lib/hooks/use-outfits';
 import { useCurrentFamilyMember, useFamily } from '@/lib/hooks/use-family';
 import { useRotateImage } from '@/lib/hooks/use-items';
-import type { Item } from '@/lib/types';
+import { CLOTHING_COLORS, type Item } from '@/lib/types';
 import { FamilyRatingForm, FamilyRatingsDisplay } from '@/components/family-ratings';
 import { toast } from 'sonner';
 import Image from 'next/image';
 import { useLocale, useTranslations } from 'next-intl';
 import { formatShortDate } from '@/lib/utils';
-import { useOccasionLabel, useSubtypeLabel, useTypeLabel } from '@/lib/hooks/use-translated-constants';
+import { useColorLabel, useOccasionLabel, useSubtypeLabel, useTypeLabel } from '@/lib/hooks/use-translated-constants';
 
 export type OutfitPreview = Pick<
   Outfit,
@@ -52,6 +52,7 @@ export function OutfitPreviewDialog({ outfit, open, onClose, isOwner = true, rea
   const locale = useLocale();
   const subtypeLabel = useSubtypeLabel();
   const occasionLabel = useOccasionLabel();
+  const colorLabel = useColorLabel();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [rotatedPhotos, setRotatedPhotos] = useState<Record<string, Pick<Item, 'image_url' | 'thumbnail_url'>>>({});
   const [showRatingForm, setShowRatingForm] = useState(false);
@@ -64,6 +65,8 @@ export function OutfitPreviewDialog({ outfit, open, onClose, isOwner = true, rea
   const myRating = outfit.family_ratings?.find((r) => r.user_id === currentMember?.id);
 
   const currentItem = items[currentIndex];
+  const primaryColor = currentItem?.primary_color;
+  const color = CLOTHING_COLORS.find(({ value }) => value === primaryColor);
 
   const goToPrev = () => {
     setCurrentIndex((prev) => (prev === 0 ? items.length - 1 : prev - 1));
@@ -123,9 +126,11 @@ export function OutfitPreviewDialog({ outfit, open, onClose, isOwner = true, rea
                 </span>
               )}
               {readOnly && outfit.scheduled_for && outfit.status && <OutfitStatusIcon status={outfit.status} />}
-              <span className="text-xs text-muted-foreground">
-                {items.length > 0 && `${currentIndex + 1} / ${items.length}`}
-              </span>
+              {currentItem && (
+                <span className="text-xs text-muted-foreground">
+                  {t('itemPosition', { current: currentIndex + 1, total: items.length })}
+                </span>
+              )}
             </div>
           </div>
           <Button
@@ -188,16 +193,16 @@ export function OutfitPreviewDialog({ outfit, open, onClose, isOwner = true, rea
                         {subtypeLabel(currentItem.subtype)}
                       </Badge>
                     )}
-                    {currentItem.primary_color && (
+                    {primaryColor && (
                       <Badge
                         variant="outline"
                         className="capitalize"
-                        style={{
-                          borderColor: currentItem.primary_color,
-                          backgroundColor: `${currentItem.primary_color}20`,
+                        style={color && {
+                          borderColor: color.hex,
+                          backgroundColor: `${color.hex}20`,
                         }}
                       >
-                        {currentItem.primary_color}
+                        {colorLabel(primaryColor)}
                       </Badge>
                     )}
                   </div>
@@ -257,6 +262,8 @@ export function OutfitPreviewDialog({ outfit, open, onClose, isOwner = true, rea
                       <button
                         key={item.id}
                         type="button"
+                        aria-label={item.name || typeLabel(item.type)}
+                        aria-pressed={index === currentIndex}
                         onClick={() => setCurrentIndex(index)}
                         className={`relative w-14 h-14 rounded overflow-hidden flex-shrink-0 border-2 transition-colors ${
                           index === currentIndex
@@ -274,7 +281,7 @@ export function OutfitPreviewDialog({ outfit, open, onClose, isOwner = true, rea
                           />
                         ) : (
                           <div className="w-full h-full bg-muted flex items-center justify-center text-xs text-muted-foreground">
-                            {item.type.charAt(0).toUpperCase()}
+                            <Shirt className="h-4 w-4" aria-hidden="true" />
                           </div>
                         )}
                       </button>
