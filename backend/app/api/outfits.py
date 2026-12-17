@@ -375,6 +375,7 @@ def outfit_to_response(
     *,
     include_family_ratings: bool = True,
 ) -> OutfitResponse:
+    """Build the public outfit response with optional family ratings."""
     items = []
     for outfit_item in sorted(outfit.items, key=lambda x: x.position):
         item = outfit_item.item

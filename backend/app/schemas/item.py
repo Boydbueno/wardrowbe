@@ -184,11 +184,14 @@ class ItemResponse(ItemBase):
 
 
 class FamilyItemResponse(ItemResponse):
+    """Wardrobe item details available to family members with browsing access."""
+
     purchase_date: date | None = Field(default=None, exclude=True)
     purchase_price: Decimal | None = Field(default=None, ge=0, exclude=True)
 
     @field_serializer("tags")
-    def serialize_shared_tags(self, tags: dict) -> dict:
+    def serialize_shared_tags(self, tags: dict[str, Any]) -> dict[str, Any]:
+        """Omit the item owner's source link from shared tags."""
         return {key: value for key, value in tags.items() if key != "source_url"}
 
 

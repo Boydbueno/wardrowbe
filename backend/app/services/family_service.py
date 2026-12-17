@@ -114,6 +114,7 @@ class FamilyService:
         return family
 
     async def update(self, family: Family, family_data: FamilyUpdate) -> Family:
+        """Apply changes while preserving existing and concurrently updated settings."""
         update_data = family_data.model_dump(exclude_none=True)
         settings_update = {
             field: update_data.pop(field)
