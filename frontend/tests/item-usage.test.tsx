@@ -231,7 +231,7 @@ describe('ItemUsage', () => {
 })
 
 describe('shared item detail dialog', () => {
-  it('shows garment details and opens a member’s matching outfit without owner controls', async () => {
+  it('shows garment details and AI analysis and opens a matching outfit in read-only mode', async () => {
     vi.mocked(api.get).mockReset()
     mockApi({
       outfits: () => page('outfits', [outfit('o1', 'Family look', null)], 1, 1),
@@ -241,11 +241,11 @@ describe('shared item detail dialog', () => {
       colors: ['blue'],
       size: 'M',
       fit: 'relaxed',
-      material: 'cotton',
       pattern: 'striped',
       style: ['casual'],
       season: ['summer'],
       formality: 'casual',
+      logprobs_confidence: 0.9,
       care_instructions: 'Wash cold',
       source_url: 'https://shop.example/private',
     }
@@ -258,8 +258,11 @@ describe('shared item detail dialog', () => {
       image_path: 'member-id/shirt.jpg',
       tags,
       colors: ['blue'],
+      material: 'cotton',
       status: 'ready',
       ai_processed: true,
+      ai_description: 'Lightweight striped cotton shirt with a relaxed fit.',
+      ai_confidence: 0.8,
       tagging_status: 'tagged',
       wear_count: 15,
       suggestion_count: 0,
@@ -289,8 +292,13 @@ describe('shared item detail dialog', () => {
     const detail = catalog('wardrobe').itemDetail
     expect(within(preview).getByRole('heading', { name: 'Garment details' })).toBeInTheDocument()
     expect(within(preview).getByText('M')).toBeInTheDocument()
-    expect(within(preview).getByText('Cotton')).toBeInTheDocument()
     expect(within(preview).getByText('Wash cold')).toBeInTheDocument()
+    expect(within(preview).getByRole('heading', { name: detail.view.aiAnalysis })).toBeInTheDocument()
+    expect(within(preview).getByText(/Lightweight striped cotton shirt/)).toBeInTheDocument()
+    for (const tag of ['Cotton', 'Blue', 'Striped', 'Summer', 'Relaxed fit']) {
+      expect(within(preview).getByText(tag)).toBeInTheDocument()
+    }
+    expect(within(preview).queryByText(/80% complete|90% confident/)).not.toBeInTheDocument()
     expect(within(preview).queryByText(/27\.5|2024-01-03/)).not.toBeInTheDocument()
     expect(within(preview).queryByRole('link', { name: /shop\.example/ })).not.toBeInTheDocument()
     expect(within(preview).queryByText(/Worn 15 times/)).not.toBeInTheDocument()

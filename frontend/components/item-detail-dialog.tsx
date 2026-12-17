@@ -97,7 +97,7 @@ import {
   type TagDraft,
 } from '@/lib/tag-edits';
 import { useAiUiEnabled, useFeatures } from '@/lib/hooks/use-features';
-import { useFormatter, useLocale, useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { formatDate } from '@/lib/utils';
 
 interface ItemDetailDialogProps {
@@ -163,14 +163,7 @@ function OwnedItemDetails({ item, open, onOpenChange }: ItemDetailDialogProps) {
   const clothingTypes = useClothingTypes();
   const clothingColors = useClothingColors();
   const subtypeLabel = useSubtypeLabel();
-  const materialLabel = useMaterialLabel();
   const occasionLabel = useOccasionLabel();
-  const formalityLabel = useFormalityLabel();
-  const colorLabel = useColorLabel();
-  const patternLabel = usePatternLabel();
-  const styleLabel = useStyleLabel();
-  const seasonLabel = useSeasonLabel();
-  const fitLabel = useFitLabel();
   const [isEditing, setIsEditing] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showReplaceConfirm, setShowReplaceConfirm] = useState(false);
@@ -417,11 +410,6 @@ function OwnedItemDetails({ item, open, onOpenChange }: ItemDetailDialogProps) {
   const typeName = clothingTypes.find((type) => type.value === item.type)?.label ?? item.type;
   const unrecognizedType = item.type === 'unknown' ? item.ai_unrecognized_type : null;
   const subtypeSuggestions = CLOTHING_SUBTYPES[editForm.type] ?? [];
-
-  // AI-generated tags
-  const tags = item.tags || {};
-  const hasAiTags = !!(tags.colors?.length || tags.pattern || tags.material ||
-                   tags.style?.length || tags.season?.length || tags.formality || tags.fit);
 
   return (
     <>
@@ -1073,67 +1061,7 @@ function OwnedItemDetails({ item, open, onOpenChange }: ItemDetailDialogProps) {
 
             <ItemUsage itemId={item.id} />
 
-            {/* AI Analysis */}
-            {(hasAiTags || item.ai_description) && item.status === 'ready' && (
-              <div className="space-y-2 pt-2 border-t">
-                <div className="flex items-center gap-2 text-sm font-medium">
-                  <Sparkles className="h-4 w-4 text-primary" />
-                  {t('view.aiAnalysis')}
-                  {item.ai_confidence !== undefined && item.ai_confidence > 0 && (
-                    <Badge variant="secondary" className="text-xs">
-                      {t('view.complete', { percent: Math.round(item.ai_confidence * 100) })}
-                    </Badge>
-                  )}
-                  {item.tags?.logprobs_confidence != null && (
-                    <Badge variant="outline" className="text-xs">
-                      {t('view.confident', { percent: Math.round(item.tags.logprobs_confidence * 100) })}
-                    </Badge>
-                  )}
-                </div>
-                {item.ai_description && (
-                  <p className="text-sm text-muted-foreground italic">
-                    &ldquo;{item.ai_description}&rdquo;
-                  </p>
-                )}
-                {hasAiTags && <div className="flex flex-wrap gap-1.5">
-                  {tags.colors?.map((color) => (
-                    <Badge key={color} variant="outline" className="text-xs">
-                      {colorLabel(color)}
-                    </Badge>
-                  ))}
-                  {tags.pattern && (
-                    <Badge variant="outline" className="text-xs">
-                      {patternLabel(tags.pattern)}
-                    </Badge>
-                  )}
-                  {tags.material && (
-                    <Badge variant="outline" className="text-xs">
-                      {materialLabel(tags.material)}
-                    </Badge>
-                  )}
-                  {tags.style?.map((s) => (
-                    <Badge key={s} variant="outline" className="text-xs">
-                      {styleLabel(s)}
-                    </Badge>
-                  ))}
-                  {tags.season?.map((s) => (
-                    <Badge key={s} variant="outline" className="text-xs">
-                      {seasonLabel(s)}
-                    </Badge>
-                  ))}
-                  {tags.formality && (
-                    <Badge variant="outline" className="text-xs">
-                      {formalityLabel(tags.formality)}
-                    </Badge>
-                  )}
-                  {tags.fit && (
-                    <Badge variant="outline" className="text-xs">
-                      {t('view.fitBadge', { fit: fitLabel(tags.fit) })}
-                    </Badge>
-                  )}
-                </div>}
-              </div>
-            )}
+            {item.status === 'ready' && <ItemAnalysis item={item} />}
 
             <ItemNotes notes={item.notes} />
 
@@ -1225,6 +1153,7 @@ function FamilyItemDetails({ item, familyMemberId, onOpenChange }: {
         <ItemBasicDetails item={item} typeName={typeName} />
       </div>
       <SharedGarmentDetails item={item} />
+      <ItemAnalysis item={item} shared />
       <ItemNotes notes={item.notes} />
       <SharedItemUsage itemId={item.id} familyMemberId={familyMemberId} onOutfitSelect={setOutfit} />
       {outfit && <OutfitPreviewDialog outfit={outfit} open onClose={() => setOutfit(null)} readOnly />}
@@ -1289,8 +1218,30 @@ function ItemNotes({ notes }: { notes?: string }) {
 
 function SharedGarmentDetails({ item }: { item: Item }) {
   const t = useTranslations('family.browsing');
-  const tt = useTranslations('wardrobe.itemDetail.tagsEditor');
-  const format = useFormatter();
+  const details = [
+    { label: t('size'), value: item.tags?.size?.trim() },
+    { label: t('careInstructions'), value: item.tags?.care_instructions?.trim() },
+  ].filter(({ value }) => value);
+
+  if (details.length === 0) return null;
+
+  return (
+    <section className="space-y-2 border-t pt-2">
+      <h3 className="text-sm font-medium">{t('garmentDetails')}</h3>
+      <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
+        {details.map(({ label, value }) => (
+          <div key={label}>
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="whitespace-pre-wrap break-words">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function ItemAnalysis({ item, shared = false }: { item: Item; shared?: boolean }) {
+  const t = useTranslations('wardrobe.itemDetail');
   const colorLabel = useColorLabel();
   const fitLabel = useFitLabel();
   const formalityLabel = useFormalityLabel();
@@ -1299,40 +1250,57 @@ function SharedGarmentDetails({ item }: { item: Item }) {
   const seasonLabel = useSeasonLabel();
   const styleLabel = useStyleLabel();
   const { tags } = item;
-  const colors = item.colors.length ? item.colors : tags?.colors ?? [];
-  const material = tags?.material ?? item.material;
-  const pattern = tags?.pattern ?? item.pattern;
-  const formality = tags?.formality ?? item.formality;
-  const details = [
-    { label: t('size'), value: tags?.size?.trim() },
-    { label: tt('fit'), value: tags?.fit && fitLabel(tags.fit) },
-    { label: tt('material'), value: material && materialLabel(material) },
-    { label: tt('pattern'), value: pattern && patternLabel(pattern) },
-    { label: tt('style'), value: format.list((tags?.style ?? item.style ?? []).map(styleLabel)) },
-    { label: tt('season'), value: format.list((tags?.season ?? item.season ?? []).map(seasonLabel)) },
-    { label: tt('formality'), value: formality && formalityLabel(formality) },
-    { label: t('careInstructions'), value: tags?.care_instructions?.trim() },
-  ].filter(({ value }) => value);
-
-  if (colors.length === 0 && details.length === 0) return null;
+  const { colors, pattern, material, style, season, formality, fit } = (shared ? {
+    colors: item.colors.length ? item.colors : tags?.colors,
+    pattern: tags?.pattern ?? item.pattern,
+    material: tags?.material ?? item.material,
+    style: tags?.style ?? item.style,
+    season: tags?.season ?? item.season,
+    formality: tags?.formality ?? item.formality,
+    fit: tags?.fit,
+  } : tags) ?? {};
+  const hasTags = Boolean(colors?.length || pattern || material || style?.length || season?.length || formality || fit);
+  if (!hasTags && !item.ai_description) return null;
 
   return (
-    <section className="space-y-2 border-t pt-2">
-      <h3 className="text-sm font-medium">{t('garmentDetails')}</h3>
-      {colors.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {colors.map((color) => <Badge key={color} variant="outline">{colorLabel(color)}</Badge>)}
-        </div>
+    <section className="space-y-2 pt-2 border-t">
+      <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+        <Sparkles className="h-4 w-4 text-primary" />
+        <h3>{t('view.aiAnalysis')}</h3>
+        {!shared && item.ai_confidence != null && item.ai_confidence > 0 && (
+          <Badge variant="secondary" className="text-xs">
+            {t('view.complete', { percent: Math.round(item.ai_confidence * 100) })}
+          </Badge>
+        )}
+        {!shared && tags?.logprobs_confidence != null && (
+          <Badge variant="outline" className="text-xs">
+            {t('view.confident', { percent: Math.round(tags.logprobs_confidence * 100) })}
+          </Badge>
+        )}
+      </div>
+      {item.ai_description && (
+        <p className="break-words text-sm text-muted-foreground italic">
+          &ldquo;{item.ai_description}&rdquo;
+        </p>
       )}
-      {details.length > 0 && (
-        <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
-          {details.map(({ label, value }) => (
-            <div key={label}>
-              <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="whitespace-pre-wrap break-words">{value}</dd>
-            </div>
+      {hasTags && (
+        <div className="flex flex-wrap gap-1.5">
+          {colors?.map((color) => (
+            <Badge key={color} variant="outline" className="text-xs">{colorLabel(color)}</Badge>
           ))}
-        </dl>
+          {pattern && <Badge variant="outline" className="text-xs">{patternLabel(pattern)}</Badge>}
+          {material && <Badge variant="outline" className="text-xs">{materialLabel(material)}</Badge>}
+          {style?.map((value) => (
+            <Badge key={value} variant="outline" className="text-xs">{styleLabel(value)}</Badge>
+          ))}
+          {season?.map((value) => (
+            <Badge key={value} variant="outline" className="text-xs">{seasonLabel(value)}</Badge>
+          ))}
+          {formality && <Badge variant="outline" className="text-xs">{formalityLabel(formality)}</Badge>}
+          {fit && (
+            <Badge variant="outline" className="text-xs">{t('view.fitBadge', { fit: fitLabel(fit) })}</Badge>
+          )}
+        </div>
       )}
     </section>
   );
