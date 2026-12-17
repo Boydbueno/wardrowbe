@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import type { ComponentProps } from 'react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import WardrobePage from '@/app/dashboard/wardrobe/page'
 
@@ -57,7 +58,13 @@ vi.mock('@/lib/hooks/use-translated-constants', async (importOriginal) => ({
 vi.mock('@/components/add-item-dialog', () => ({ AddItemDialog: () => null }))
 vi.mock('@/components/analysis-queue-panel', () => ({ AnalysisQueuePanel: () => null }))
 vi.mock('@/components/item-usage', () => ({ SharedItemUsage: () => null }))
-vi.mock('@/components/item-detail-dialog', () => ({ ItemDetailDialog: () => null }))
+vi.mock('@/components/item-detail-dialog', async (importOriginal) => {
+  const { ItemDetailDialog } = await importOriginal<typeof import('@/components/item-detail-dialog')>()
+  return {
+    ItemDetailDialog: (props: ComponentProps<typeof ItemDetailDialog>) =>
+      props.familyMemberId ? <ItemDetailDialog {...props} /> : null,
+  }
+})
 vi.mock('@/components/bulk-action-toolbar', () => ({ BulkActionToolbar: () => null }))
 vi.mock('@/components/export-dialog', () => ({ ExportDialog: () => null }))
 
@@ -130,7 +137,7 @@ describe('family wardrobe', () => {
     expect(screen.queryByRole('button', { name: 'actions.export' })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Shared shirt/ }))
-    expect(screen.getByRole('dialog', { name: 'Shared shirt' })).toBeInTheDocument()
-    expect(screen.getByAltText('Shared shirt')).toBeInTheDocument()
+    const dialog = screen.getByRole('dialog', { name: 'Shared shirt' })
+    expect(within(dialog).getByAltText('Shared shirt')).toBeInTheDocument()
   })
 })

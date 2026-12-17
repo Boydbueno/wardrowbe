@@ -29,7 +29,6 @@ import { AnalysisFailureReason } from '@/components/analysis-failure-reason';
 import { AnalysisQueuePanel } from '@/components/analysis-queue-panel';
 import { useAiUiEnabled } from '@/lib/hooks/use-features';
 import { FamilyMemberPicker } from '@/components/family-member-picker';
-import { SharedItemPreview } from '@/components/shared-item-preview';
 import { useFamilyBrowse } from '@/lib/hooks/use-family';
 import { ItemDetailDialog } from '@/components/item-detail-dialog';
 import { BulkActionToolbar, BulkSelection } from '@/components/bulk-action-toolbar';
@@ -1021,10 +1020,13 @@ function WardrobeContent({ familyMemberId, memberPicker }: {
             </div>
           )}
           {detailItem && familyMemberId && (
-            <SharedItemPreview
+            <ItemDetailDialog
               item={detailItem}
               familyMemberId={familyMemberId}
-              onClose={() => setDetailItemId(null)}
+              open
+              onOpenChange={(open) => {
+                if (!open) setDetailItemId(null);
+              }}
             />
           )}
         </>

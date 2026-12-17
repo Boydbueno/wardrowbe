@@ -6,7 +6,7 @@ import { NextIntlClientProvider } from 'next-intl'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ItemUsage } from '@/components/item-usage'
-import { SharedItemPreview } from '@/components/shared-item-preview'
+import { ItemDetailDialog } from '@/components/item-detail-dialog'
 import type { Item } from '@/lib/types'
 import { api } from '@/lib/api'
 
@@ -230,7 +230,7 @@ describe('ItemUsage', () => {
   })
 })
 
-describe('shared item preview', () => {
+describe('shared item detail dialog', () => {
   it('shows garment details and opens a member’s matching outfit without owner controls', async () => {
     vi.mocked(api.get).mockReset()
     mockApi({
@@ -247,6 +247,7 @@ describe('shared item preview', () => {
       season: ['summer'],
       formality: 'casual',
       care_instructions: 'Wash cold',
+      source_url: 'https://shop.example/private',
     }
     const item: Item = {
       id: shirt.id,
@@ -260,13 +261,21 @@ describe('shared item preview', () => {
       status: 'ready',
       ai_processed: true,
       tagging_status: 'tagged',
-      wear_count: 0,
+      wear_count: 15,
       suggestion_count: 0,
       acceptance_count: 0,
       wears_since_wash: 0,
       needs_wash: false,
       effective_wash_interval: 3,
-      additional_images: [],
+      image_url: '/family-shirt.jpg',
+      additional_images: [{
+        id: 'photo-2',
+        item_id: shirt.id,
+        image_path: 'member-id/shirt-back.jpg',
+        image_url: '/family-shirt-back.jpg',
+        position: 1,
+        created_at: '2024-01-03',
+      }],
       is_archived: false,
       created_at: '2024-01-03',
       updated_at: '2024-01-03',
@@ -274,14 +283,28 @@ describe('shared item preview', () => {
       purchase_date: '2024-01-03',
     }
 
-    renderUsage(<SharedItemPreview item={item} familyMemberId="member-id" onClose={() => {}} />)
+    renderUsage(<ItemDetailDialog item={item} familyMemberId="member-id" open onOpenChange={() => {}} />)
 
     const preview = screen.getByRole('dialog', { name: 'Blue shirt' })
+    const detail = catalog('wardrobe').itemDetail
     expect(within(preview).getByRole('heading', { name: 'Garment details' })).toBeInTheDocument()
     expect(within(preview).getByText('M')).toBeInTheDocument()
     expect(within(preview).getByText('Cotton')).toBeInTheDocument()
     expect(within(preview).getByText('Wash cold')).toBeInTheDocument()
     expect(within(preview).queryByText(/27\.5|2024-01-03/)).not.toBeInTheDocument()
+    expect(within(preview).queryByRole('link', { name: /shop\.example/ })).not.toBeInTheDocument()
+    expect(within(preview).queryByText(/Worn 15 times/)).not.toBeInTheDocument()
+    expect(within(preview).queryByRole('button', { name: /Edit item|Rotate|Delete|Log wear|Mark Washed/ })).not.toBeInTheDocument()
+
+    const displayedPhoto = () => {
+      const source = new URL(within(preview).getByAltText('Blue shirt').getAttribute('src')!, 'http://local')
+      return source.searchParams.get('url') ?? source.pathname
+    }
+    expect(displayedPhoto()).toBe('/family-shirt.jpg')
+    fireEvent.click(within(preview).getByRole('button', { name: detail.titles.nextImage }))
+    expect(displayedPhoto()).toBe('/family-shirt-back.jpg')
+    fireEvent.click(within(preview).getByRole('button', { name: detail.titles.previousImage }))
+    expect(displayedPhoto()).toBe('/family-shirt.jpg')
 
     const usedIn = await within(preview).findByRole('list', { name: 'Outfits (1)' })
     expect(callsTo('/outfits')[0]).toMatchObject({
@@ -289,6 +312,7 @@ describe('shared item preview', () => {
       browse_family_member_id: 'member-id',
     })
     expect(callsTo('/pairings')).toHaveLength(0)
+    expect(vi.mocked(api.get).mock.calls.map(([url]) => url)).toEqual(['/outfits'])
     expect(within(usedIn).queryByRole('link')).not.toBeInTheDocument()
     fireEvent.click(within(usedIn).getByRole('button', { name: /Family look/ }))
 
