@@ -5,7 +5,6 @@ import json
 import logging
 import math
 import re
-from pathlib import Path
 from typing import Literal
 
 import httpx
@@ -328,12 +327,12 @@ class AIService:
             headers["Authorization"] = f"Bearer {self.api_key}"
         return headers
 
-    def _preprocess_image(self, image_path: str | Path) -> str:
+    def _preprocess_image(self, image_data: bytes) -> str:
         """
         Preprocess image for AI analysis.
         Returns base64-encoded JPEG string.
         """
-        with Image.open(image_path) as img:
+        with Image.open(io.BytesIO(image_data)) as img:
             # Convert to RGB if necessary
             if img.mode != "RGB":
                 img = img.convert("RGB")
@@ -580,10 +579,10 @@ class AIService:
             last_error.retryable = True
         return None, last_error, None
 
-    async def analyze_image(self, image_path: str | Path, *, locale: str) -> ClothingTags:
+    async def analyze_image(self, image_data: bytes, *, locale: str) -> ClothingTags:
         # PIL preprocessing is CPU-bound and synchronous; run off the event loop so
         # concurrent tagging jobs don't stall each other's in-flight HTTP reads.
-        image_base64 = await asyncio.to_thread(self._preprocess_image, image_path)
+        image_base64 = await asyncio.to_thread(self._preprocess_image, image_data)
 
         # System/user separation for injection protection
         messages_tags = [
@@ -662,13 +661,13 @@ class AIService:
 
         return tags
 
-    async def detect_garments(self, image_path: str | Path) -> list[DetectedGarment]:
+    async def detect_garments(self, image_data: bytes) -> list[DetectedGarment]:
         """Ask the vision model where each garment in the photo is. Writes nothing.
 
         Returns no garments when the model finds none or answers with something unreadable;
         raises when no endpoint could be reached at all, so a caller can tell the two apart.
         """
-        image_base64 = await asyncio.to_thread(self._preprocess_image, image_path)
+        image_base64 = await asyncio.to_thread(self._preprocess_image, image_data)
         messages = [
             {"role": "system", "content": DETECTION_PROMPT},
             {

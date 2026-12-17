@@ -17,6 +17,7 @@ from app.services.ai_service import AIResponseTruncatedError, AIService, Clothin
 from app.workers import tagging as tagging_module
 from app.workers.tagging import tag_item_image
 from app.workers.worker import WorkerSettings, stale_processing_cutoff_seconds
+from tests.image_helpers import write_tagging_fixture
 
 
 def _image_bytes(i: int = 0) -> bytes:
@@ -148,7 +149,9 @@ class TestWorkerFailsLoudly:
         ):
             analyze.side_effect = error
             with pytest.raises(Retry):
-                await tag_item_image({"job_try": 1}, str(item.id), __file__)
+                await tag_item_image(
+                    {"job_try": 1}, str(item.id), write_tagging_fixture(item.image_path)
+                )
 
         # Still processing: arq has retries left, so the item must not be
         # condemned until the final attempt is spent.
@@ -187,7 +190,9 @@ class TestWorkerFailsLoudly:
         ):
             analyze.side_effect = error
             with pytest.raises(type(error)):
-                await tag_item_image({"job_try": job_try}, str(item.id), __file__)
+                await tag_item_image(
+                    {"job_try": job_try}, str(item.id), write_tagging_fixture(item.image_path)
+                )
 
         await db_session.refresh(item)
         assert item.status == ItemStatus.error
@@ -215,7 +220,9 @@ class TestAiStartedAtLifecycle:
             analyze.return_value = ClothingTags(
                 type="shirt", primary_color="blue", colors=["blue"], confidence=0.9
             )
-            await tag_item_image({"job_try": 1}, str(item.id), __file__)
+            await tag_item_image(
+                {"job_try": 1}, str(item.id), write_tagging_fixture(item.image_path)
+            )
 
         await db_session.refresh(item)
         assert item.ai_started_at is not None
@@ -240,7 +247,9 @@ class TestAiStartedAtLifecycle:
         ):
             analyze.side_effect = RuntimeError("upstream 500")
             with pytest.raises(Retry):
-                await tag_item_image({"job_try": 1}, str(item.id), __file__)
+                await tag_item_image(
+                    {"job_try": 1}, str(item.id), write_tagging_fixture(item.image_path)
+                )
 
         await db_session.refresh(item)
         assert item.status == ItemStatus.processing
@@ -266,7 +275,9 @@ class TestAiStartedAtLifecycle:
         ):
             analyze.side_effect = asyncio.CancelledError()
             with pytest.raises(asyncio.CancelledError):
-                await tag_item_image({"job_try": 1}, str(item.id), __file__)
+                await tag_item_image(
+                    {"job_try": 1}, str(item.id), write_tagging_fixture(item.image_path)
+                )
 
         await db_session.refresh(item)
         # Not `error` - cancel_item_analysis owns the terminal state for a
@@ -301,7 +312,9 @@ class TestAiStartedAtLifecycle:
             patch.object(AIService, "analyze_image", _hang),
         ):
             with pytest.raises(Retry):
-                await tag_item_image({"job_try": 1}, str(item.id), __file__)
+                await tag_item_image(
+                    {"job_try": 1}, str(item.id), write_tagging_fixture(item.image_path)
+                )
 
         assert started, "the timeout test must reach the simulated hung AI call"
         await db_session.refresh(item)
@@ -667,7 +680,9 @@ class TestAnalysisDuration:
             analyze.return_value = ClothingTags(
                 type="shirt", primary_color="blue", colors=["blue"], confidence=0.9
             )
-            await tag_item_image({"job_try": 1}, str(item.id), __file__)
+            await tag_item_image(
+                {"job_try": 1}, str(item.id), write_tagging_fixture(item.image_path)
+            )
 
         await db_session.refresh(item)
         assert item.ai_completed_at is not None
@@ -700,7 +715,9 @@ class TestAnalysisDuration:
         ):
             analyze.side_effect = RuntimeError("upstream 500")
             with pytest.raises(Retry):
-                await tag_item_image({"job_try": 1}, str(item.id), __file__)
+                await tag_item_image(
+                    {"job_try": 1}, str(item.id), write_tagging_fixture(item.image_path)
+                )
 
         await db_session.refresh(item)
         assert item.ai_completed_at is None
