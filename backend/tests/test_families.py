@@ -341,6 +341,19 @@ async def test_family_browsing_is_opt_in_read_only_and_independent_of_feed(
     response = await client.delete(f"{outfit_list}/{suggested.id}", headers=member_headers)
     assert response.status_code == 404
 
+    member_params = {"browse_family_member_id": str(member.id)}
+    for url in browse_urls:
+        response = await client.get(url, params=member_params, headers=auth_headers)
+        assert response.status_code == 200
+    member.is_active = False
+    await db_session.commit()
+    for url in browse_urls:
+        response = await client.get(url, params=member_params, headers=auth_headers)
+        assert response.status_code == 403
+        assert response.json()["error_code"] == "MEMBER_NOT_IN_FAMILY"
+    member.is_active = True
+    await db_session.commit()
+
     response = await client.patch(
         family_url, json={"family_browsing_enabled": False}, headers=auth_headers
     )
