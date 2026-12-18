@@ -54,7 +54,7 @@ class ObjectStore(Protocol):
 class FileSystemStorage:
     """Store objects beneath a local directory."""
 
-    def __init__(self, root: str | Path):
+    def __init__(self, root: str | Path) -> None:
         self._root = Path(root).resolve()
 
     def _path(self, key: str) -> Path:

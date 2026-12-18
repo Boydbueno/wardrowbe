@@ -182,6 +182,7 @@ def _failure_code(exc: BaseException) -> dict[str, Any]:
 
 
 def analysis_failure(exc: BaseException) -> dict[str, Any]:
+    """Return diagnostic text and a translatable error code for a failed analysis."""
     return {"error": str(exc) or type(exc).__name__, **_failure_code(exc)}
 
 
