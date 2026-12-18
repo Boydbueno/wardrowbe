@@ -41,7 +41,7 @@ def _s3_errors(operation: str, key: str) -> Iterator[None]:
 class S3Storage:
     """Store private objects under a bucket and optional key prefix."""
 
-    def __init__(self, bucket: str, *, region: str = "", prefix: str = ""):
+    def __init__(self, bucket: str, *, region: str = "", prefix: str = "") -> None:
         self._bucket = bucket.strip()
         if not self._bucket:
             raise ValueError("S3_BUCKET is required")
