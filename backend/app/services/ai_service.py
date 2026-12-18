@@ -580,6 +580,7 @@ class AIService:
         return None, last_error, None
 
     async def analyze_image(self, image_data: bytes, *, locale: str) -> ClothingTags:
+        """Analyze photo bytes and generate garment tags and a localized description."""
         # PIL preprocessing is CPU-bound and synchronous; run off the event loop so
         # concurrent tagging jobs don't stall each other's in-flight HTTP reads.
         image_base64 = await asyncio.to_thread(self._preprocess_image, image_data)
