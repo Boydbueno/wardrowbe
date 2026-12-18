@@ -42,6 +42,11 @@ export interface Item {
   tags: ItemTags;
   colors: string[];
   primary_color?: string;
+  pattern?: string;
+  material?: string;
+  style?: string[];
+  season?: string[];
+  formality?: string;
   status: 'processing' | 'ready' | 'error' | 'archived';
   ai_processed: boolean;
   ai_confidence?: number;
@@ -216,6 +221,7 @@ export interface Family {
   id: string;
   name: string;
   family_feed_enabled: boolean;
+  family_browsing_enabled: boolean;
   invite_code: string;
   members: FamilyMember[];
   pending_invites: PendingInvite[];

@@ -372,7 +372,10 @@ def outfit_to_response(
     outfit: Outfit,
     wore_instead_items_map: dict[str, list[WoreInsteadItem]] | None = None,
     is_starter_suggestion: bool = False,
+    *,
+    include_family_ratings: bool = True,
 ) -> OutfitResponse:
+    """Build the public outfit response with optional family ratings."""
     items = []
     for outfit_item in sorted(outfit.items, key=lambda x: x.position):
         item = outfit_item.item
@@ -413,7 +416,7 @@ def outfit_to_response(
     family_ratings_list = None
     family_rating_average = None
     family_rating_count = None
-    if hasattr(outfit, "family_ratings") and outfit.family_ratings:
+    if include_family_ratings and getattr(outfit, "family_ratings", None):
         family_ratings_list = [
             FamilyRatingResponse(
                 id=r.id,
@@ -616,7 +619,10 @@ async def list_outfits(
     occasion: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
-    family_member_id: UUID | None = Query(None, description="View a family member's outfits"),
+    family_member_id: UUID | None = Query(None, description="View outfits for the Family Feed"),
+    browse_family_member_id: UUID | None = Query(
+        None, description="Browse a family member's outfits"
+    ),
     source: str | None = Query(None, description="Comma-separated source enum filter"),
     is_lookbook: bool | None = Query(None, description="true for templates only"),
     is_replacement: bool | None = Query(None),
@@ -644,9 +650,14 @@ async def list_outfits(
 ) -> OutfitListResponse:
     service = OutfitService(db)
 
+    browsing = browse_family_member_id is not None and family_member_id is None
     target_user_id = current_user.id
-    if family_member_id:
+    if family_member_id is not None:
         target_user_id = await service.verify_family_access(current_user, family_member_id)
+    elif browse_family_member_id is not None:
+        target_user_id = await FamilyService(db).require_browsable_member(
+            current_user, browse_family_member_id
+        )
 
     filters = OutfitListFilters(
         user_id=target_user_id,
@@ -674,12 +685,13 @@ async def list_outfits(
 
     outfits, total = await service.list_with_filters(filters, pagination.page, pagination.page_size)
 
-    wore_instead_map = await fetch_wore_instead_items_map(db, outfits, user_id=current_user.id)
+    wearer_id = current_user.id if family_member_id is not None else target_user_id
+    wore_instead_map = await fetch_wore_instead_items_map(db, outfits, user_id=wearer_id)
 
     wear_stats = await service.get_wear_stats(o.id for o in outfits)
 
     outfit_responses = [
-        outfit_to_response(o, wore_instead_map).model_copy(
+        outfit_to_response(o, wore_instead_map, include_family_ratings=not browsing).model_copy(
             update={
                 "wear_count": wear_stats[o.id].count,
                 "last_worn_at": wear_stats[o.id].last_worn_at,

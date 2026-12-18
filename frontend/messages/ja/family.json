@@ -11,6 +11,17 @@
     "openFeed": "ファミリーフィードを開く",
     "title": "ファミリーコーデ"
   },
+  "browsing": {
+    "garmentDetails": "衣類の詳細",
+    "size": "サイズ",
+    "careInstructions": "お手入れ方法",
+    "enable": "家族間の閲覧を有効にする",
+    "description": "家族のワードローブやコーディネートを、保留中の提案も含めてお互いに閲覧できます。",
+    "viewer": "閲覧する家族を選択",
+    "noItems": "このワードローブは空です。",
+    "noOutfits": "表示するコーディネートがありません。",
+    "mine": "自分のもの"
+  },
   "feed": {
     "lookbook": "ルックブック",
     "noFamily": {

@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Any, Literal, NamedTuple
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_serializer, model_validator
 
 from app.models.item import ItemStatus, ProcessingKind, TaggingStatus
 from app.schemas.color import ColorList, ColorName
@@ -183,6 +183,18 @@ class ItemResponse(ItemBase):
         return DEFAULT_WASH_INTERVALS.get(self.type, 3)
 
 
+class FamilyItemResponse(ItemResponse):
+    """Wardrobe item details available to family members with browsing access."""
+
+    purchase_date: date | None = Field(default=None, exclude=True)
+    purchase_price: Decimal | None = Field(default=None, ge=0, exclude=True)
+
+    @field_serializer("tags")
+    def serialize_shared_tags(self, tags: dict[str, Any]) -> dict[str, Any]:
+        """Omit the item owner's source link from shared tags."""
+        return {key: value for key, value in tags.items() if key != "source_url"}
+
+
 class AnalysisInProgress(BaseModel):
     item_id: UUID
     name: str | None = None
@@ -231,7 +243,7 @@ class TaggingProgressResponse(BaseModel):
 
 
 class ItemListResponse(BaseModel):
-    items: list[ItemResponse]
+    items: list[FamilyItemResponse | ItemResponse]
     total: int
     page: int
     page_size: int
