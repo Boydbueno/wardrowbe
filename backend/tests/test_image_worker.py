@@ -1,5 +1,6 @@
 import asyncio
 from io import BytesIO
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -312,7 +313,9 @@ class TestImageJobFinish:
             await db_session.commit()
             return out
 
-        with patch("app.workers.background_removal.asyncio.to_thread", _work_then_cancel):
+        with patch(
+            "app.workers.background_removal.asyncio", SimpleNamespace(to_thread=_work_then_cancel)
+        ):
             result = await _run("background_removal", db_session, item_id, final_status="error")
 
         assert result["status"] == "success"

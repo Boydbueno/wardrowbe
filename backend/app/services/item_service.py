@@ -120,12 +120,18 @@ class ItemService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def get_by_id(self, item_id: UUID, user_id: UUID) -> ClothingItem | None:
-        result = await self.db.execute(
+    async def get_by_id(
+        self, item_id: UUID, user_id: UUID, *, for_update: bool = False
+    ) -> ClothingItem | None:
+        """Fetch an owned item, optionally locking and refreshing it before an update."""
+        query = (
             select(ClothingItem)
             .where(and_(ClothingItem.id == item_id, ClothingItem.user_id == user_id))
             .options(selectinload(ClothingItem.additional_images))
         )
+        if for_update:
+            query = query.with_for_update().execution_options(populate_existing=True)
+        result = await self.db.execute(query)
         return result.scalar_one_or_none()
 
     async def get_ready_item_count(self, user_id: UUID) -> int:

@@ -1,5 +1,6 @@
 import asyncio
 from io import BytesIO
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -187,7 +188,10 @@ class TestRotateJob:
             )
             return written
 
-        with patch("app.workers.rotation.asyncio.to_thread", rotate_while_the_photo_is_replaced):
+        with patch(
+            "app.workers.rotation.asyncio",
+            SimpleNamespace(to_thread=rotate_while_the_photo_is_replaced),
+        ):
             result = await _run_rotate_job(db_session, item.id)
 
         assert result["status"] == "success"
