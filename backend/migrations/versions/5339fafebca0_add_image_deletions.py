@@ -16,6 +16,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Create the durable image-deletion queue and its retry index."""
     op.create_table(
         "image_deletions",
         sa.Column("key", sa.String(500), primary_key=True),
@@ -27,4 +28,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Remove the image-deletion queue."""
     op.drop_table("image_deletions")

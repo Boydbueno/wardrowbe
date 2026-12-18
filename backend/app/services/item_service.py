@@ -123,6 +123,7 @@ class ItemService:
     async def get_by_id(
         self, item_id: UUID, user_id: UUID, *, for_update: bool = False
     ) -> ClothingItem | None:
+        """Fetch an owned item, optionally locking and refreshing it before an update."""
         query = (
             select(ClothingItem)
             .where(and_(ClothingItem.id == item_id, ClothingItem.user_id == user_id))

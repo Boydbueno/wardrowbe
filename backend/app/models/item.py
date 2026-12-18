@@ -229,6 +229,8 @@ class ItemImage(Base):
 
 
 class ImageDeletion(Base):
+    """An obsolete photo key awaiting deletion after its database transaction commits."""
+
     __tablename__ = "image_deletions"
 
     key: Mapped[str] = mapped_column(String(500), primary_key=True)
