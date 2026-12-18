@@ -24,6 +24,7 @@ from app.schemas.item import ItemCreate, ItemTags, ItemUpdate
 from app.services.ai_service import ClothingTags
 from app.services.item_service import ItemService
 from app.workers import tagging
+from tests.image_helpers import write_tagging_fixture
 
 
 def _make_test_image_bytes() -> bytes:
@@ -473,7 +474,9 @@ class TestWorkerTaggingOrigin:
             patch("app.workers.tagging.get_db_session", return_value=db_session),
             patch.object(db_session, "close", new_callable=AsyncMock),
         ):
-            result = await tagging.tag_item_image({}, str(item.id), __file__)
+            result = await tagging.tag_item_image(
+                {}, str(item.id), write_tagging_fixture(item.image_path)
+            )
 
         assert result["status"] == "success"
         assert analyzed["locale"] == "de"
@@ -516,12 +519,16 @@ class TestWorkerTaggingOrigin:
             patch.object(db_session, "close", new_callable=AsyncMock),
         ):
             with pytest.raises(Retry):
-                await tagging.tag_item_image({"job_try": 1}, str(item.id), __file__)
+                await tagging.tag_item_image(
+                    {"job_try": 1}, str(item.id), write_tagging_fixture(item.image_path)
+                )
 
             test_user.locale = "fr"
             await db_session.commit()
 
-            result = await tagging.tag_item_image({"job_try": 2}, str(item.id), __file__)
+            result = await tagging.tag_item_image(
+                {"job_try": 2}, str(item.id), write_tagging_fixture(item.image_path)
+            )
 
         assert result["status"] == "success"
         assert analyzed_locales == ["de", "fr"]
@@ -560,7 +567,9 @@ class TestWorkerTaggingOrigin:
             patch("app.workers.tagging.get_db_session", return_value=db_session),
             patch.object(db_session, "close", new_callable=AsyncMock),
         ):
-            result = await tagging.tag_item_image({}, str(item.id), __file__)
+            result = await tagging.tag_item_image(
+                {}, str(item.id), write_tagging_fixture(item.image_path)
+            )
 
         assert result["status"] == "success"
         refreshed = await _get_item(db_session, item.id)

@@ -5,13 +5,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import AsyncClient
-from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.item import ClothingItem, ItemStatus
 from app.services.ai_service import ClothingTags
 from app.workers import tagging
 from app.workers.tagging import _ai_may_set
+from tests.image_helpers import write_tagging_fixture
 
 # --------------------------------------------------------------------------
 # helpers
@@ -86,10 +86,8 @@ def stub_ai(monkeypatch):
 
 
 @pytest.fixture
-def item_image(tmp_path):
-    path = tmp_path / "item.jpg"
-    Image.new("RGB", (64, 64), "black").save(path)
-    return path
+def item_image(test_user):
+    return write_tagging_fixture(f"{test_user.id}/tagging-fixture.jpg")
 
 
 async def _analyse(db_session, item, image, *, replace: bool):

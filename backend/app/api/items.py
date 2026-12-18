@@ -285,11 +285,10 @@ async def create_item(
         try:
             redis = await create_pool(get_redis_settings())
             try:
-                full_image_path = str(image_service.get_image_path(image_paths["image_path"]))
                 job = await redis.enqueue_job(
                     "tag_item_image",
                     str(item.id),
-                    full_image_path,
+                    image_paths["image_path"],
                     _queue_name=TAGGING_QUEUE,
                 )
                 item.ai_job_id = job.job_id
@@ -456,13 +455,10 @@ async def bulk_create_items(
                     # `processing` whenever the AI is fast enough to win the race.
                     await db.commit()
                     try:
-                        full_image_path = str(
-                            image_service.get_image_path(image_paths["image_path"])
-                        )
                         job = await redis.enqueue_job(
                             "tag_item_image",
                             str(item.id),
-                            full_image_path,
+                            image_paths["image_path"],
                             _queue_name=TAGGING_QUEUE,
                         )
                         item.ai_job_id = job.job_id
@@ -500,7 +496,7 @@ async def bulk_create_items(
                 # and the files this iteration already wrote need cleanup or every
                 # retry of the same race leaks orphaned images on disk.
                 await db.rollback()
-                image_service.delete_images(image_paths)
+                await asyncio.to_thread(image_service.delete_images, image_paths)
                 existing_by_key = (
                     await item_service.find_by_upload_key(user_id, upload_key)
                     if upload_key is not None
@@ -717,15 +713,13 @@ async def bulk_analyze_items(
             "Failed to connect to job queue",
         ) from None
 
-    image_service = ImageService()
     try:
         for item, job_id in to_enqueue:
             try:
-                full_image_path = str(image_service.get_image_path(item.image_path))
                 job = await redis.enqueue_job(
                     "tag_item_image",
                     str(item.id),
-                    full_image_path,
+                    item.image_path,
                     _job_id=job_id,
                     _queue_name=TAGGING_QUEUE,
                 )
@@ -1578,7 +1572,6 @@ async def trigger_ai_analysis(
         await db.commit()
         return {"status": "deferred", "reason": "vision disabled"}
 
-    image_service = ImageService()
     # Only sent when replacing, so a plain re-analysis enqueues exactly what it always did.
     job_options = {"replace": True} if replace else {}
 
@@ -1613,11 +1606,10 @@ async def trigger_ai_analysis(
         try:
             redis = await create_pool(get_redis_settings())
             try:
-                full_image_path = str(image_service.get_image_path(image_path))
                 enqueued = await redis.enqueue_job(
                     "tag_item_image",
                     str(item_id),
-                    full_image_path,
+                    image_path,
                     _job_id=job_id,
                     _queue_name=TAGGING_QUEUE,
                     **job_options,
@@ -1646,11 +1638,10 @@ async def trigger_ai_analysis(
 
         redis = await create_pool(get_redis_settings())
         try:
-            full_image_path = str(image_service.get_image_path(item.image_path))
             job = await redis.enqueue_job(
                 "tag_item_image",
                 str(item.id),
-                full_image_path,
+                item.image_path,
                 _queue_name=TAGGING_QUEUE,
                 **job_options,
             )
