@@ -562,13 +562,14 @@ async def bulk_delete_items(
                 failed += 1
                 continue
 
-            image_service.delete_images(
+            await asyncio.to_thread(
+                image_service.delete_images,
                 {
                     "image_path": item.image_path,
                     "medium_path": item.medium_path,
                     "thumbnail_path": item.thumbnail_path,
                     "original_backup_path": item.original_image_path,
-                }
+                },
             )
 
             await item_service.delete(item)
@@ -1353,13 +1354,14 @@ async def delete_item(
         raise CodedHTTPException(status.HTTP_404_NOT_FOUND, "ITEM_NOT_FOUND", "Item not found")
 
     image_service = ImageService()
-    image_service.delete_images(
+    await asyncio.to_thread(
+        image_service.delete_images,
         {
             "image_path": item.image_path,
             "medium_path": item.medium_path,
             "thumbnail_path": item.thumbnail_path,
             "original_backup_path": item.original_image_path,
-        }
+        },
     )
 
     await item_service.delete(item)
@@ -1748,7 +1750,7 @@ async def _rewrite_item_image(
     written = await asyncio.to_thread(rewrite, current)
     await db.execute(update(ClothingItem).where(ClothingItem.id == item.id).values(**written))
     await db.commit()
-    ImageService().delete_superseded(current, written)
+    await asyncio.to_thread(ImageService().delete_superseded, current, written)
     await db.refresh(item, attribute_names=[*written, "updated_at"])
 
 
@@ -1944,7 +1946,7 @@ async def replace_item_image(
 
     # Old files are removed only after the new paths are committed, so a failed
     # commit cannot leave the item pointing at deleted files
-    image_service.delete_images(old_paths)
+    await asyncio.to_thread(image_service.delete_images, old_paths)
 
     return ItemResponse.model_validate(item)
 
@@ -2033,12 +2035,13 @@ async def delete_item_image(
 
     # Delete image files
     image_service_inst = ImageService()
-    image_service_inst.delete_images(
+    await asyncio.to_thread(
+        image_service_inst.delete_images,
         {
             "image_path": item_image.image_path,
             "medium_path": item_image.medium_path,
             "thumbnail_path": item_image.thumbnail_path,
-        }
+        },
     )
 
     await db.delete(item_image)

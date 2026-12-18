@@ -13,6 +13,16 @@ class InvalidObjectKey(ValueError):
     """The key cannot name an object in this store."""
 
 
+def split_object_key(key: str) -> list[str]:
+    """Validate a relative storage key before using it on disk or in a bucket."""
+    parts = key.split("/")
+    if any(part in ("", ".", "..") for part in parts) or any(
+        char in key for char in ("\\", ":", "\x00")
+    ):
+        raise InvalidObjectKey(key)
+    return parts
+
+
 @dataclass(frozen=True)
 class StoredObject:
     """Contents and modification time read from one version of an object."""
@@ -48,12 +58,7 @@ class FileSystemStorage:
         self._root = Path(root).resolve()
 
     def _path(self, key: str) -> Path:
-        parts = key.split("/")
-        if any(part in ("", ".", "..") for part in parts) or any(
-            char in key for char in ("\\", ":", "\x00")
-        ):
-            raise InvalidObjectKey(key)
-        path = self._root.joinpath(*parts)
+        path = self._root.joinpath(*split_object_key(key))
         if not path.resolve().is_relative_to(self._root):
             raise InvalidObjectKey(key)
         return path
@@ -98,4 +103,9 @@ class FileSystemStorage:
 
 def get_object_store() -> ObjectStore:
     """Return the store for application-owned files."""
-    return FileSystemStorage(get_settings().storage_path)
+    settings = get_settings()
+    if settings.image_storage_backend == "s3":
+        from app.services.s3_storage import S3Storage
+
+        return S3Storage(settings.s3_bucket, region=settings.s3_region, prefix=settings.s3_prefix)
+    return FileSystemStorage(settings.storage_path)
