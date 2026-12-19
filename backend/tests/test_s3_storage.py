@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from hashlib import sha256
 from io import BytesIO
+from urllib.parse import parse_qs, urlsplit
 
 import boto3
 import pytest
@@ -47,6 +48,37 @@ def test_storage_configuration(monkeypatch):
     monkeypatch.setenv("S3_BUCKET", "  ")
     with pytest.raises(ValidationError, match="S3_BUCKET is required"):
         Settings(_env_file=None)
+
+
+def test_sdk_configuration_supports_garage(monkeypatch, tmp_path):
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "config"))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "credentials"))
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    monkeypatch.delenv("AWS_DEFAULT_PROFILE", raising=False)
+    monkeypatch.delenv("AWS_SESSION_TOKEN", raising=False)
+    monkeypatch.setenv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "false")
+    monkeypatch.setenv("AWS_ENDPOINT_URL_S3", "https://s3.example.test")
+    monkeypatch.setenv("AWS_REQUEST_CHECKSUM_CALCULATION", "when_required")
+    monkeypatch.setenv("AWS_RESPONSE_CHECKSUM_VALIDATION", "when_required")
+
+    s3_storage._client.cache_clear()
+    client = s3_storage._client("garage")
+    try:
+        assert client.meta.endpoint_url == "https://s3.example.test"
+        assert client.meta.config.request_checksum_calculation == "when_required"
+        assert client.meta.config.response_checksum_validation == "when_required"
+
+        # A custom endpoint uses path-style bucket addressing and the Garage
+        # signing region. Generate a signed request locally, without network I/O.
+        url = urlsplit(client.generate_presigned_url("get_object", Params=_objects("photo.jpg")))
+        assert url.netloc == "s3.example.test"
+        assert url.path == f"/{BUCKET}/photos/photo.jpg"
+        assert parse_qs(url.query)["X-Amz-Credential"][0].endswith("/garage/s3/aws4_request")
+    finally:
+        client.close()
+        s3_storage._client.cache_clear()
 
 
 def test_s3_put_get_and_delete_use_the_same_key_and_close_the_body(aws_client):

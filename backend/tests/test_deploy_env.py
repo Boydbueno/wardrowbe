@@ -14,7 +14,13 @@ SETTINGS_KEYS = {name.upper() for name in Settings.model_fields}
 ENTRYPOINT_KEYS = {"PUID", "PGID"}
 
 # Boto3 reads these directly from the process environment.
-AWS_SDK_KEYS = {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"}
+AWS_CREDENTIAL_KEYS = {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"}
+AWS_SDK_CONFIG_DEFAULTS = {
+    "AWS_ENDPOINT_URL_S3": "",
+    "AWS_REQUEST_CHECKSUM_CALCULATION": "when_supported",
+    "AWS_RESPONSE_CHECKSUM_VALIDATION": "when_supported",
+}
+AWS_SDK_KEYS = AWS_CREDENTIAL_KEYS | AWS_SDK_CONFIG_DEFAULTS.keys()
 
 # wardrobe-config is shared with the postgres and frontend Deployments, which read these.
 K8S_NON_BACKEND_KEYS = {
@@ -89,6 +95,8 @@ def test_s3_configuration_is_shared_by_the_backend_services(compose):
     env = compose["x-backend-env"]
     assert env["IMAGE_STORAGE_BACKEND"] == "${IMAGE_STORAGE_BACKEND:-local}"
     assert {"S3_BUCKET", "S3_REGION", "S3_PREFIX"} | AWS_SDK_KEYS <= env.keys()
+    for key, default in AWS_SDK_CONFIG_DEFAULTS.items():
+        assert env[key] == f"${{{key}:-{default}}}"
     assert AWS_SDK_KEYS.isdisjoint(compose["services"]["frontend"]["environment"])
 
 
@@ -131,8 +139,19 @@ def test_k8s_backend_deployments_share_secret_env():
 def test_every_k8s_configmap_key_is_read():
     (configmap,) = _load_repo_yaml("k8s/configmap.yaml")
 
-    unknown = set(configmap["data"]) - SETTINGS_KEYS - ENTRYPOINT_KEYS - K8S_NON_BACKEND_KEYS
+    unknown = (
+        set(configmap["data"])
+        - SETTINGS_KEYS
+        - ENTRYPOINT_KEYS
+        - K8S_NON_BACKEND_KEYS
+        - AWS_SDK_CONFIG_DEFAULTS.keys()
+    )
     assert not unknown, f"wardrobe-config holds keys nothing reads: {sorted(unknown)}"
+
+
+def test_k8s_s3_sdk_configuration_defaults():
+    (configmap,) = _load_repo_yaml("k8s/configmap.yaml")
+    assert AWS_SDK_CONFIG_DEFAULTS.items() <= configmap["data"].items()
 
 
 def test_compose_gives_the_frontend_the_backends_forward_auth_secret(compose):
