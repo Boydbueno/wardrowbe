@@ -1,7 +1,7 @@
 import os
 import stat
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 from uuid import uuid4
@@ -21,6 +21,14 @@ class StoredObject:
     last_modified: datetime
 
 
+@dataclass(frozen=True)
+class StoredFile:
+    """An object available as a local file, with metadata for file serving."""
+
+    path: Path
+    stat_result: os.stat_result
+
+
 class ObjectStore(Protocol):
     """Store bytes by relative, slash-delimited key. Report I/O failures as OSError."""
 
@@ -28,8 +36,8 @@ class ObjectStore(Protocol):
         """Return the object or raise FileNotFoundError if it is missing."""
         ...
 
-    def read_with_metadata(self, key: str) -> StoredObject:
-        """Return the bytes and timezone-aware modification time of the same version."""
+    def read_with_metadata(self, key: str) -> StoredObject | StoredFile:
+        """Return an object and its metadata for serving, or raise FileNotFoundError."""
         ...
 
     def write(self, key: str, data: bytes) -> None:
@@ -62,21 +70,13 @@ class FileSystemStorage:
         """Read an object's contents."""
         return self._path(key).read_bytes()
 
-    def read_with_metadata(self, key: str) -> StoredObject:
-        """Read one file's contents and modification time."""
-        # An atomic replacement can change what the key points to while it is being
-        # served. Read the metadata from the same open file as the contents.
-        with self._path(key).open("rb") as file:
-            modified = datetime.fromtimestamp(os.fstat(file.fileno()).st_mtime, UTC)
-            return StoredObject(file.read(), modified)
-
-    def file_for_response(self, key: str) -> tuple[Path, os.stat_result]:
-        """Resolve a local object for the HTTP file-serving fast path."""
+    def read_with_metadata(self, key: str) -> StoredFile:
+        """Return a file reference and metadata without loading its contents into memory."""
         path = self._path(key)
         metadata = path.stat()
         if not stat.S_ISREG(metadata.st_mode):
             raise FileNotFoundError(key)
-        return path, metadata
+        return StoredFile(path, metadata)
 
     def write(self, key: str, data: bytes) -> None:
         """Atomically publish or replace an object."""

@@ -86,7 +86,11 @@ async def test_failed_variant_write_discards_unpublished_objects():
 
 async def test_signed_local_images_keep_validators_and_byte_ranges(client, tmp_path, monkeypatch):
     store = FileSystemStorage(tmp_path)
-    monkeypatch.setattr("app.api.images.get_object_store", lambda: store)
+    # A store exposing the same file representation should get the same HTTP behavior.
+    monkeypatch.setattr(
+        "app.api.images.get_object_store",
+        lambda: SimpleNamespace(read_with_metadata=store.read_with_metadata),
+    )
     key = f"{uuid4()}/photo.jpg"
     url = sign_image_url(key)
     timestamp = datetime(2025, 1, 2, 3, 4, 5, tzinfo=UTC).timestamp()
