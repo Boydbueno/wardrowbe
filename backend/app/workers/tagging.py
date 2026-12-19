@@ -275,13 +275,13 @@ async def tag_item_image(
             queued_key = "/".join(image_path.replace("\\", "/").split("/")[-2:])
             try:
                 try:
-                    photo = await asyncio.to_thread(store.read, item.image_path)
+                    image = await asyncio.to_thread(store.read, item.image_path)
                 except FileNotFoundError:
                     if queued_key == item.image_path or not queued_key.startswith(
                         f"{item.user_id}/"
                     ):
                         raise
-                    photo = await asyncio.to_thread(store.read, queued_key)
+                    image = await asyncio.to_thread(store.read, queued_key)
             except FileNotFoundError:
                 logger.error("Image not found for item %s: %s", item_id, item.image_path)
                 await update_item_status_to_error(ctx, item_id, dict(MISSING_PHOTO_FAILURE))
@@ -315,7 +315,7 @@ async def tag_item_image(
         # Analyze with AI (uses custom endpoints if available)
         ai_service = AIService(endpoints=ai_endpoints)
         tags = await asyncio.wait_for(
-            ai_service.analyze_image(photo, locale=locale), timeout=_tagging_call_budget(ai_service)
+            ai_service.analyze_image(image, locale=locale), timeout=_tagging_call_budget(ai_service)
         )
 
         logger.info(
