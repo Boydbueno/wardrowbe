@@ -1,18 +1,21 @@
 import os
+from collections.abc import Mapping
 from datetime import UTC, datetime
+from email.utils import format_datetime
 from hashlib import sha256
 from io import BytesIO
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
+from fastapi.responses import Response
 from PIL import Image
 
 from app.services import background_removal, object_store
 from app.services.ai_service import ClothingTags
 from app.services.image_service import ImageService
-from app.services.object_store import FileSystemStorage, InvalidObjectKey, StoredObject
+from app.services.object_store import FileSystemStorage, InvalidObjectKey
 from app.utils.signed_urls import sign_image_url
 from app.workers import tagging
 from app.workers.background_removal import remove_item_background_job
@@ -20,19 +23,39 @@ from app.workers.background_removal import remove_item_background_job
 
 class MemoryStore:
     def __init__(self):
-        self.data: dict[str, StoredObject] = {}
+        self.data: dict[str, tuple[bytes, datetime]] = {}
 
     def read(self, key: str) -> bytes:
-        return self.read_with_metadata(key).content
+        content, _ = self._get(key)
+        return content
 
-    def read_with_metadata(self, key: str) -> StoredObject:
+    def _get(self, key: str) -> tuple[bytes, datetime]:
         try:
             return self.data[key]
         except KeyError as e:
             raise FileNotFoundError(key) from e
 
+    def get_response(
+        self,
+        key: str,
+        *,
+        request_headers: Mapping[str, str],
+        media_type: str,
+        headers: Mapping[str, str],
+    ) -> Response:
+        content, modified = self._get(key)
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers={
+                **headers,
+                "ETag": f'W/"{sha256(content).hexdigest()}"',
+                "Last-Modified": format_datetime(modified, usegmt=True),
+            },
+        )
+
     def write(self, key: str, data: bytes) -> None:
-        self.data[key] = StoredObject(data, datetime.now(UTC))
+        self.data[key] = data, datetime.now(UTC)
 
     def delete(self, key: str) -> None:
         self.data.pop(key, None)
@@ -86,10 +109,10 @@ async def test_failed_variant_write_discards_unpublished_objects():
 
 async def test_signed_local_images_keep_validators_and_byte_ranges(client, tmp_path, monkeypatch):
     store = FileSystemStorage(tmp_path)
-    # A store exposing the same file representation should get the same HTTP behavior.
+    serve = Mock(wraps=store.get_response)
     monkeypatch.setattr(
         "app.api.images.get_object_store",
-        lambda: SimpleNamespace(read_with_metadata=store.read_with_metadata),
+        lambda: SimpleNamespace(get_response=serve),
     )
     key = f"{uuid4()}/photo.jpg"
     url = sign_image_url(key)
@@ -102,6 +125,8 @@ async def test_signed_local_images_keep_validators_and_byte_ranges(client, tmp_p
     assert first.headers["etag"]
     assert first.headers["last-modified"] == "Thu, 02 Jan 2025 03:04:05 GMT"
     assert first.headers["cache-control"] == "private, max-age=3600, must-revalidate"
+    assert first.headers["content-length"] == "8"
+    assert first.headers["accept-ranges"] == "bytes"
 
     partial = await client.get(
         url, headers={"Range": "bytes=1-3", "If-Range": first.headers["etag"]}
@@ -109,6 +134,17 @@ async def test_signed_local_images_keep_validators_and_byte_ranges(client, tmp_p
     assert partial.status_code == 206 and partial.content == b"ard"
     assert partial.headers["content-range"] == "bytes 1-3/8"
     assert partial.headers["last-modified"] == first.headers["last-modified"]
+    assert partial.headers["etag"] == first.headers["etag"]
+    assert partial.headers["content-length"] == "3"
+    assert serve.call_args.kwargs["request_headers"]["range"] == "bytes=1-3"
+    assert serve.call_args.kwargs["request_headers"]["if-range"] == first.headers["etag"]
+
+    stale = await client.get(url, headers={"Range": "bytes=1-3", "If-Range": '"stale"'})
+    assert stale.status_code == 200 and stale.content == b"wardrobe"
+
+    invalid = await client.get(url, headers={"Range": "bytes=99-100"})
+    assert invalid.status_code == 416
+    assert invalid.headers["content-range"] in {"*/8", "bytes */8"}
 
 
 async def test_photo_lifecycle_with_no_filesystem_paths(

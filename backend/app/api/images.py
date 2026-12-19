@@ -3,7 +3,7 @@ import re
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import Response
 
 from app.database import DbSession
@@ -13,7 +13,6 @@ from app.services.image_service import IMAGE_MIME_TYPES
 from app.services.object_store import InvalidObjectKey, get_object_store
 from app.utils.auth import get_current_user_optional
 from app.utils.errors import CodedHTTPException
-from app.utils.object_response import object_response
 from app.utils.signed_urls import verify_signature
 
 router = APIRouter(prefix="/images", tags=["Images"])
@@ -26,6 +25,7 @@ async def get_image(
     user_id: str,
     filename: str,
     db: DbSession,
+    request: Request,
     current_user: Annotated[User | None, Depends(get_current_user_optional)] = None,
     expires: str | None = Query(None),
     sig: str | None = Query(None),
@@ -69,7 +69,13 @@ async def get_image(
     store = get_object_store()
 
     try:
-        image = await asyncio.to_thread(store.read_with_metadata, path)
+        return await asyncio.to_thread(
+            store.get_response,
+            path,
+            request_headers=request.headers,
+            media_type=content_type,
+            headers=headers,
+        )
     except InvalidObjectKey as e:
         raise CodedHTTPException(
             status.HTTP_400_BAD_REQUEST, "INVALID_IMAGE_PATH", "Invalid path"
@@ -78,5 +84,3 @@ async def get_image(
         raise CodedHTTPException(
             status.HTTP_404_NOT_FOUND, "IMAGE_NOT_FOUND", "Image not found"
         ) from e
-
-    return object_response(image, media_type=content_type, headers=headers)
