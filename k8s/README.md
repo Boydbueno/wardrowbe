@@ -264,7 +264,7 @@ The API and both workers load that ConfigMap. Give all three workloads an AWS
 IAM role or use a Kubernetes Secret for the storage provider's credentials
 (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` if needed).
 Keep uploads mounted until the existing photos have been copied and verified.
-[Photo storage and cutover guide](../README.md#photo-storage)
+[Photo storage configuration](../README.md#photo-storage)
 
 ## Troubleshooting
 
