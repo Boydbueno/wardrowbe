@@ -25,7 +25,6 @@ from app.schemas.item import ItemTags, ItemUpdate
 from app.services.ai_service import ClothingTags
 from app.services.item_service import ItemService
 from app.workers import tagging
-from tests.image_helpers import write_tagging_fixture
 
 # --------------------------------------------------------------------------
 # helpers
@@ -81,7 +80,7 @@ class _StubAI:
 
 
 @pytest.fixture
-def stub_ai(monkeypatch):
+def stub_ai(monkeypatch, stub_tagging_image_store):
     def _install(tags: ClothingTags):
         _StubAI.returns = tags
         monkeypatch.setattr(tagging, "AIService", _StubAI)
@@ -93,7 +92,7 @@ def stub_ai(monkeypatch):
 
 @pytest.fixture
 def item_image(test_user):
-    return write_tagging_fixture(f"{test_user.id}/tagging-fixture.jpg")
+    return f"{test_user.id}/tagging-fixture.jpg"
 
 
 # --------------------------------------------------------------------------

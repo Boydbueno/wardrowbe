@@ -182,7 +182,6 @@ class TestSaveAllSizesResizesFromSource:
         # thumbnail size. Each pass must start from a fresh copy of the source.
         svc = ImageService(FileSystemStorage(tmp_path))
         source = Image.new("RGB", (2000, 2000), (10, 200, 30))
-        (tmp_path / "u").mkdir()
 
         paths = svc._write_variants(source, "u")
 

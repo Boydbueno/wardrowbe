@@ -1,5 +1,6 @@
 import json
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -10,9 +11,12 @@ from app.models.item import ClothingItem, ItemStatus
 from app.services.ai_service import (
     AIDisabledError,
     AIResponseTruncatedError,
+    AIService,
     AIUnusableResponseError,
+    ClothingTags,
     _AIProviderResponseError,
 )
+from app.services.filesystem_storage import FileSystemStorage
 from app.workers.tagging import analysis_failure, tag_item_image, update_item_status_to_error
 from tests.test_error_codes import ERRORS_EN, icu_arguments
 
@@ -131,14 +135,19 @@ class TestAnalysisFailure:
 
 class TestMissingPhoto:
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("foreign_image_exists", [False, True])
     async def test_stores_coded_failure_without_the_path(
-        self, db_session: AsyncSession, test_user, tmp_path
+        self, db_session: AsyncSession, test_user, tmp_path, foreign_image_exists
     ):
-        missing = tmp_path / "gone.jpg"
+        store = FileSystemStorage(tmp_path)
+        image_key = f"{test_user.id}/gone.jpg"
+        queued_key = f"{uuid4()}/gone.jpg" if foreign_image_exists else image_key
+        if foreign_image_exists:
+            store.write(queued_key, b"another user's image")
         item = ClothingItem(
             user_id=test_user.id,
             type="shirt",
-            image_path="test/gone.jpg",
+            image_path=image_key,
             status=ItemStatus.processing,
         )
         db_session.add(item)
@@ -146,10 +155,13 @@ class TestMissingPhoto:
 
         with (
             patch("app.workers.tagging.get_db_session", return_value=db_session),
+            patch("app.workers.tagging.get_object_store", return_value=store),
             patch.object(db_session, "close", new_callable=AsyncMock),
+            patch.object(AIService, "analyze_image", new_callable=AsyncMock) as analyze,
         ):
-            await tag_item_image({"job_try": 1}, str(item.id), str(missing))
+            await tag_item_image({"job_try": 1}, str(item.id), str(tmp_path / queued_key))
 
+        analyze.assert_not_awaited()
         refreshed = await _get_item(db_session, item.id)
         assert refreshed.status == ItemStatus.error
         assert refreshed.ai_raw_response == {
@@ -157,3 +169,31 @@ class TestMissingPhoto:
             "error_code": "IMAGE_FILE_MISSING",
             "error_params": {},
         }
+
+    @pytest.mark.asyncio
+    async def test_legacy_queued_path_can_supply_missing_current_image(
+        self, db_session: AsyncSession, test_user, tmp_path
+    ):
+        store = FileSystemStorage(tmp_path)
+        queued_key = f"{test_user.id}/queued.jpg"
+        store.write(queued_key, b"queued image")
+        item = ClothingItem(
+            user_id=test_user.id,
+            type="unknown",
+            image_path=f"{test_user.id}/missing.jpg",
+            status=ItemStatus.processing,
+        )
+        db_session.add(item)
+        await db_session.commit()
+
+        with (
+            patch("app.workers.tagging.get_db_session", return_value=db_session),
+            patch("app.workers.tagging.get_object_store", return_value=store),
+            patch.object(db_session, "close", new_callable=AsyncMock),
+            patch.object(AIService, "analyze_image", new_callable=AsyncMock) as analyze,
+        ):
+            analyze.return_value = ClothingTags(type="shirt", primary_color="blue")
+            result = await tag_item_image({"job_try": 1}, str(item.id), str(tmp_path / queued_key))
+
+        assert result["status"] == "success"
+        analyze.assert_awaited_once_with(b"queued image", locale="en")

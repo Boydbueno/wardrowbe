@@ -1,8 +1,6 @@
 import os
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from email.utils import format_datetime
-from hashlib import sha256
 from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -24,13 +22,9 @@ from app.workers.background_removal import remove_item_background_job
 
 class MemoryStore:
     def __init__(self):
-        self.data: dict[str, tuple[bytes, datetime]] = {}
+        self.data: dict[str, bytes] = {}
 
     def read(self, key: str) -> bytes:
-        content, _ = self._get(key)
-        return content
-
-    def _get(self, key: str) -> tuple[bytes, datetime]:
         try:
             return self.data[key]
         except KeyError as e:
@@ -44,19 +38,10 @@ class MemoryStore:
         media_type: str,
         headers: Mapping[str, str],
     ) -> Response:
-        content, modified = self._get(key)
-        return Response(
-            content=content,
-            media_type=media_type,
-            headers={
-                **headers,
-                "ETag": f'W/"{sha256(content).hexdigest()}"',
-                "Last-Modified": format_datetime(modified, usegmt=True),
-            },
-        )
+        return Response(content=self.read(key), media_type=media_type, headers=headers)
 
     def write(self, key: str, data: bytes) -> None:
-        self.data[key] = data, datetime.now(UTC)
+        self.data[key] = data
 
     def delete(self, key: str) -> None:
         self.data.pop(key, None)
@@ -111,10 +96,8 @@ async def test_failed_variant_write_discards_unpublished_objects():
 async def test_signed_local_images_keep_validators_and_byte_ranges(client, tmp_path, monkeypatch):
     store = FileSystemStorage(tmp_path)
     serve = Mock(wraps=store.get_response)
-    monkeypatch.setattr(
-        "app.api.images.get_object_store",
-        lambda: SimpleNamespace(get_response=serve),
-    )
+    monkeypatch.setattr(store, "get_response", serve)
+    monkeypatch.setattr("app.api.images.get_object_store", lambda: store)
     key = f"{uuid4()}/photo.jpg"
     url = sign_image_url(key)
     timestamp = datetime(2025, 1, 2, 3, 4, 5, tzinfo=UTC).timestamp()
@@ -177,11 +160,7 @@ async def test_photo_lifecycle_with_no_filesystem_paths(
     assert redis.enqueue_job.call_args.args == ("tag_item_image", item["id"], original_key)
     served = await client.get(item["image_url"])
     assert served.status_code == 200 and served.content == original
-    assert served.headers["etag"] == f'W/"{sha256(original).hexdigest()}"'
-    assert served.headers["last-modified"]
-    assert (await tagging.tag_item_image(worker, item["id"], f"/data/uploads/{original_key}"))[
-        "status"
-    ] == "success"
+    assert (await tagging.tag_item_image(worker, item["id"], original_key))["status"] == "success"
     analyzed.assert_awaited_once_with(original, locale="en")
 
     removal = await client.post(

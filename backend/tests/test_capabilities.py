@@ -264,7 +264,9 @@ async def test_tag_item_image_skips_when_vision_disabled(monkeypatch):
     assert marked["id"] == item_id
 
 
+# Missing image short-circuits before construction, so stub the store to return bytes.
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("stub_tagging_image_store")
 async def test_tag_item_image_runs_ai_when_enabled(monkeypatch):
     """Regression: vision on still reaches the AI path (constructs a client)."""
     from app.workers import tagging
@@ -281,10 +283,6 @@ async def test_tag_item_image_runs_ai_when_enabled(monkeypatch):
             raise RuntimeError("stop after construction")
 
     monkeypatch.setattr(tagging, "AIService", _StubAI)
-    # Missing image short-circuits before construction, so stub the store to return bytes.
-    monkeypatch.setattr(
-        tagging, "get_object_store", lambda: SimpleNamespace(read=lambda key: b"img")
-    )
 
     async def _err(ctx, item_id, failure):
         return None

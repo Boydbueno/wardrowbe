@@ -11,7 +11,6 @@ from app.models.item import ClothingItem, ItemStatus
 from app.services.ai_service import ClothingTags
 from app.workers import tagging
 from app.workers.tagging import _ai_may_set
-from tests.image_helpers import write_tagging_fixture
 
 # --------------------------------------------------------------------------
 # helpers
@@ -73,7 +72,7 @@ class _StubAI:
 
 
 @pytest.fixture
-def stub_ai(monkeypatch):
+def stub_ai(monkeypatch, stub_tagging_image_store):
     def _install(**overrides):
         _StubAI.returns = ClothingTags(
             **{**NEW_ANSWER, "confidence": 0.9, "description": "A fresh description."},
@@ -87,7 +86,7 @@ def stub_ai(monkeypatch):
 
 @pytest.fixture
 def item_image(test_user):
-    return write_tagging_fixture(f"{test_user.id}/tagging-fixture.jpg")
+    return f"{test_user.id}/tagging-fixture.jpg"
 
 
 async def _analyse(db_session, item, image, *, replace: bool):

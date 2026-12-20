@@ -105,7 +105,6 @@ class TestRotateItemImageJob:
         self, db_session: AsyncSession, test_user: User
     ):
         item = await _make_item(db_session, test_user)
-        ImageService()
         assert Image.open(stored_image_file(item.image_path)).size == (400, 600)
 
         get_db, close_db = _job_on(db_session)
@@ -122,7 +121,6 @@ class TestRotateItemImageJob:
     @pytest.mark.asyncio
     async def test_regenerates_every_size(self, db_session: AsyncSession, test_user: User):
         item = await _make_item(db_session, test_user)
-        ImageService()
 
         get_db, close_db = _job_on(db_session)
         with get_db, close_db:
@@ -333,7 +331,6 @@ class TestImageJobFinish:
         item = await _make_item(
             db_session, test_user, status=ItemStatus.ready, processing_kind=None, ai_job_id=None
         )
-        ImageService()
         size = Image.open(stored_image_file(item.image_path)).size
 
         result = await _run(kind, db_session, item.id, final_status="ready")

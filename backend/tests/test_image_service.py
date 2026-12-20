@@ -79,7 +79,7 @@ class TestVariantTable:
             )
 
 
-class TestRegenerateThumbnailsScript:
+class TestRegenerateVariants:
     def test_rewrites_derived_variants_from_the_table(self, tmp_path):
         original = tmp_path / "user" / "abc.jpg"
         original.parent.mkdir()

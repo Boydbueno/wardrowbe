@@ -68,7 +68,6 @@ class TestBulkRotate:
     ):
         item = await _make_item(db_session, test_user)
         item_id = item.id
-        ImageService()
         before_size = Image.open(stored_image_file(item.image_path)).size
 
         with patch("app.api.items.create_pool", new_callable=AsyncMock) as mock_create_pool:
