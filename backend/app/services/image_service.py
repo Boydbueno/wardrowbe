@@ -213,7 +213,12 @@ class ImageService:
     def delete_superseded(
         self, old: Mapping[str, str | None], new: Mapping[str, str | None]
     ) -> None:
-        """Delete the old variants replaced by a committed change."""
+        """Delete the objects of the columns `new` rewrites that `new` no longer names.
+
+        Columns `new` leaves out (a rotate keeps the backup) are untouched. Call it
+        only after `new` is committed, so a failed commit never leaves a row
+        pointing at a deleted object.
+        """
         kept = {path for path in new.values() if path}
         self.delete_images({key: old[key] for key in new if key in old and old[key] not in kept})
 
