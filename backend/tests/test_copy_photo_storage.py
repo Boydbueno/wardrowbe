@@ -1,7 +1,7 @@
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.services.object_store import FileSystemStorage
+from app.services.filesystem_storage import FileSystemStorage
 from scripts.copy_photo_storage import copy_photos
 
 

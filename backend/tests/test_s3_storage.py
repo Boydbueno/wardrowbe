@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
-from hashlib import sha256
 from io import BytesIO
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import boto3
 import pytest
@@ -10,16 +10,21 @@ from botocore.response import StreamingBody
 from botocore.stub import ANY, Stubber
 from PIL import Image
 from pydantic import ValidationError
+from starlette.requests import ClientDisconnect
 
 from app.config import Settings
 from app.services import object_store, s3_storage
+from app.services.filesystem_storage import FileSystemStorage
 from app.services.image_service import VARIANTS, ImageService
-from app.services.object_store import FileSystemStorage, InvalidObjectKey, StoredObject
+from app.services.object_store import InvalidObjectKey
 from app.services.s3_storage import S3Storage
+from app.utils.signed_urls import sign_image_url
 
 BUCKET = "wardrowbe-private-test"
 REGION = "eu-west-1"
 MODIFIED = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+LAST_MODIFIED = "Fri, 02 Jan 2026 03:04:05 GMT"
+ETAG = '"s3-object-version"'
 
 
 @pytest.fixture
@@ -34,6 +39,19 @@ def aws_client(monkeypatch):
 
 def _objects(key: str) -> dict[str, str]:
     return {"Bucket": BUCKET, "Key": f"photos/{key}"}
+
+
+def _download(payload: bytes, *, content_range: str | None = None) -> dict:
+    response = {
+        "Body": StreamingBody(BytesIO(payload), len(payload)),
+        "LastModified": MODIFIED,
+        "ETag": ETAG,
+        "ContentLength": len(payload),
+        "ResponseMetadata": {"HTTPStatusCode": 206 if content_range else 200},
+    }
+    if content_range:
+        response["ContentRange"] = content_range
+    return response
 
 
 def test_storage_configuration(monkeypatch):
@@ -88,13 +106,13 @@ def test_s3_put_get_and_delete_use_the_same_key_and_close_the_body(aws_client):
     body = StreamingBody(buffer, len(payload))
     with Stubber(aws_client) as stub:
         stub.add_response("put_object", {}, {**_objects(key), "Body": payload})
-        stub.add_response("get_object", {"Body": body, "LastModified": MODIFIED}, _objects(key))
+        stub.add_response("get_object", {"Body": body}, _objects(key))
         stub.add_response("delete_object", {}, _objects(key))
         stub.add_response("delete_object", {}, _objects(key))
 
         store = S3Storage(BUCKET, region=REGION, prefix="/photos/")
         store.write(key, payload)
-        assert store.read_with_metadata(key) == StoredObject(payload, MODIFIED)
+        assert store.read(key) == payload
         assert buffer.closed
         store.delete(key)
         store.delete(key)
@@ -156,11 +174,8 @@ async def test_s3_upload_signed_delivery_and_deletion(
     with Stubber(aws_client) as stub:
         for key in keys:
             stub.add_response("put_object", {}, {**_objects(key), "Body": ANY})
-        stub.add_response(
-            "get_object",
-            {"Body": StreamingBody(BytesIO(payload), len(payload)), "LastModified": MODIFIED},
-            _objects(keys[0]),
-        )
+        download = _download(payload)
+        stub.add_response("get_object", download, _objects(keys[0]))
         for key in keys:
             stub.add_response("delete_object", {}, _objects(key))
         stub.add_client_error(
@@ -183,9 +198,126 @@ async def test_s3_upload_signed_delivery_and_deletion(
         served = await client.get(photo["image_url"])
         assert served.status_code == 200 and served.content == payload
         assert served.headers["cache-control"].startswith("private")
-        assert served.headers["etag"] == f'W/"{sha256(payload).hexdigest()}"'
-        assert served.headers["last-modified"] == "Fri, 02 Jan 2026 03:04:05 GMT"
+        assert served.headers["etag"] == ETAG
+        assert served.headers["last-modified"] == LAST_MODIFIED
+        assert served.headers["content-length"] == str(len(payload))
+        assert served.headers["accept-ranges"] == "bytes"
+        with pytest.raises(ValueError, match="closed file"):
+            download["Body"].tell()
         deleted = await client.delete(f"/api/v1/items/{photo['id']}", headers=auth_headers)
         assert deleted.status_code == 204, deleted.text
         assert (await client.get(photo["image_url"])).status_code == 404
+        stub.assert_no_pending_responses()
+
+
+@pytest.mark.parametrize("if_range", [None, ETAG, LAST_MODIFIED, '"old-version"'])
+async def test_s3_signed_image_single_range_and_if_range(aws_client, client, monkeypatch, if_range):
+    store = S3Storage(BUCKET, prefix="photos")
+    monkeypatch.setattr("app.api.images.get_object_store", lambda: store)
+    key = f"{uuid4()}/photo.jpg"
+    payload = b"wardrobe" * 1024
+    request_headers = {"Range": "bytes=1-3"}
+    params = _objects(key)
+    if if_range is not None:
+        request_headers["If-Range"] = if_range
+
+    with Stubber(aws_client) as stub:
+        if if_range is not None:
+            stub.add_response("head_object", {"ETag": ETAG, "LastModified": MODIFIED}, params)
+
+        if if_range == '"old-version"':
+            download = _download(payload)
+            stub.add_response("get_object", download, params)
+        else:
+            download = _download(payload[1:4], content_range=f"bytes 1-3/{len(payload)}")
+            range_params = {**params, "Range": "bytes=1-3"}
+            if if_range is not None:
+                range_params["IfMatch"] = ETAG
+            stub.add_response("get_object", download, range_params)
+
+        served = await client.get(sign_image_url(key), headers=request_headers)
+        if if_range == '"old-version"':
+            assert served.status_code == 200 and served.content == payload
+            assert "content-range" not in served.headers
+        else:
+            assert served.status_code == 206 and served.content == payload[1:4]
+            assert served.headers["content-range"] == f"bytes 1-3/{len(payload)}"
+            assert served.headers["content-length"] == "3"
+        assert served.headers["etag"] == ETAG
+        assert served.headers["last-modified"] == LAST_MODIFIED
+        with pytest.raises(ValueError, match="closed file"):
+            download["Body"].tell()
+        stub.assert_no_pending_responses()
+
+
+async def test_s3_if_range_replacement_returns_complete_image(aws_client, client, monkeypatch):
+    store = S3Storage(BUCKET, prefix="photos")
+    monkeypatch.setattr("app.api.images.get_object_store", lambda: store)
+    key = f"{uuid4()}/photo.jpg"
+    params = _objects(key)
+    with Stubber(aws_client) as stub:
+        stub.add_response("head_object", {"ETag": ETAG, "LastModified": MODIFIED}, params)
+        stub.add_client_error(
+            "get_object",
+            service_error_code="PreconditionFailed",
+            http_status_code=412,
+            expected_params={**params, "Range": "bytes=1-3", "IfMatch": ETAG},
+        )
+        download = _download(b"new image")
+        download["ETag"] = '"new-version"'
+        stub.add_response("get_object", download, params)
+        served = await client.get(
+            sign_image_url(key), headers={"Range": "bytes=1-3", "If-Range": ETAG}
+        )
+        assert served.status_code == 200 and served.content == b"new image"
+        assert served.headers["etag"] == '"new-version"'
+        stub.assert_no_pending_responses()
+
+
+async def test_s3_unsatisfiable_range_and_multiple_ranges(aws_client, client, monkeypatch):
+    store = S3Storage(BUCKET, prefix="photos")
+    monkeypatch.setattr("app.api.images.get_object_store", lambda: store)
+    key = f"{uuid4()}/photo.jpg"
+    params = _objects(key)
+    payload = b"wardrobe"
+    with Stubber(aws_client) as stub:
+        stub.add_client_error(
+            "get_object",
+            service_error_code="InvalidRange",
+            http_status_code=416,
+            expected_params={**params, "Range": "bytes=99-100"},
+        )
+        stub.add_response("head_object", {"ContentLength": len(payload)}, params)
+        stub.add_response("get_object", _download(payload), params)
+
+        invalid = await client.get(sign_image_url(key), headers={"Range": "bytes=99-100"})
+        assert invalid.status_code == 416
+        assert invalid.headers["content-range"] == f"bytes */{len(payload)}"
+        multiple = await client.get(sign_image_url(key), headers={"Range": "bytes=0-1,4-5"})
+        assert multiple.status_code == 200 and multiple.content == payload
+        stub.assert_no_pending_responses()
+
+
+async def test_s3_response_reads_lazily_and_closes_on_disconnect(aws_client):
+    key = "user/photo.jpg"
+    download = _download(b"image" * 20000)
+    body = download["Body"]
+    with Stubber(aws_client) as stub:
+        stub.add_response("get_object", download, _objects(key))
+        response = S3Storage(BUCKET, prefix="photos").get_response(
+            key, request_headers={}, media_type="image/jpeg", headers={}
+        )
+        assert body.tell() == 0
+
+        async def receive():
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            if message["type"] == "http.response.body":
+                raise OSError("client disconnected")
+
+        with pytest.raises(ClientDisconnect):
+            await response({"type": "http", "asgi": {"spec_version": "2.4"}}, receive, send)
+        with pytest.raises(ValueError, match="closed file"):
+            body.tell()
         stub.assert_no_pending_responses()

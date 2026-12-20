@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.config import get_settings
 from app.database import async_session_maker, engine
 from app.models.item import ClothingItem, ItemImage
-from app.services.object_store import FileSystemStorage, ObjectStore
+from app.services.filesystem_storage import FileSystemStorage
+from app.services.object_store import ObjectStore
 from app.services.s3_storage import S3Storage
 
 

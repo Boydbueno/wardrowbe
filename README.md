@@ -385,7 +385,9 @@ on the dedicated bucket so S3 can report a missing key as a 404 and the copy
 command can detect a missing destination. On other providers, grant equivalent
 bucket-scoped access using the provider's permission model.
 Successful image requests still go through Wardrowbe's signed or authenticated
-endpoint, with private caching. In S3 mode the API returns complete images.
+endpoint, with private caching. In S3 mode the API streams images using S3's
+cache validators and single byte-range support. Requests for multiple ranges
+return the complete image.
 [AWS credentials guide](https://docs.aws.amazon.com/boto3/latest/guide/credentials.html) ·
 [Custom S3 endpoints](https://docs.aws.amazon.com/sdkref/latest/guide/feature-ss-endpoints.html) ·
 [S3 security best practices](https://docs.aws.amazon.com/AmazonS3/latest/userguide/security-best-practices.html) ·

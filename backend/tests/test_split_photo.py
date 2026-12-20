@@ -474,12 +474,11 @@ class TestSplitEndpoint:
         assert refreshed.is_archived and refreshed.archive_reason == "split"
         assert refreshed.status == ItemStatus.archived
 
-        ImageService()
         for item_id in body["item_ids"]:
             new = by_id[item_id]
             assert new.type == "unknown" and not new.is_archived
             assert new.status == ItemStatus.processing and new.ai_job_id == "job-1"
-            assert (stored_image_file() / new.image_path).exists()
+            assert stored_image_file(new.image_path).exists()
             assert new.image_path != source.image_path
 
         assert redis.enqueue_job.await_count == 2
@@ -525,7 +524,7 @@ class TestSplitEndpoint:
 
         [new_id] = response.json()["item_ids"]
         new = next(i for i in await _all_items(db_session, test_user) if str(i.id) == new_id)
-        with Image.open(stored_image_file() / new.image_path) as crop:
+        with Image.open(stored_image_file(new.image_path)) as crop:
             # half of a 400x600 photo, plus the 2% padding on the sides that are not at an edge
             assert 200 <= crop.width <= 212
             assert 300 <= crop.height <= 318
@@ -599,8 +598,7 @@ class TestSplitEndpoint:
     ):
         source = await _make_item(db_session, test_user)
         source_id, user_id = source.id, test_user.id
-        ImageService()
-        before = sorted(p.name for p in (stored_image_file() / str(user_id)).iterdir())
+        before = sorted(p.name for p in stored_image_file(str(user_id)).iterdir())
         real = ImageService.process_and_store
         calls = {"n": 0}
 
@@ -622,7 +620,7 @@ class TestSplitEndpoint:
         items = await _all_items(db_session, user_id)
         assert [i.id for i in items] == [source_id]
         assert not items[0].is_archived
-        after = sorted(p.name for p in (stored_image_file() / str(user_id)).iterdir())
+        after = sorted(p.name for p in stored_image_file(str(user_id)).iterdir())
         assert after == before
 
     @pytest.mark.asyncio
@@ -730,7 +728,7 @@ class TestSplitEndpoint:
         self, client: AsyncClient, db_session: AsyncSession, test_user, auth_headers, action, body
     ):
         source = await _make_item(db_session, test_user)
-        (stored_image_file() / source.image_path).unlink()
+        stored_image_file(source.image_path).unlink()
 
         with patch("app.api.split.settings", _vision(False)), _detects([]) as detect:
             response = await client.post(

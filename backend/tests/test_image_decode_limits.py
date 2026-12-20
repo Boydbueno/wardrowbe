@@ -7,8 +7,8 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from app.models.user import User
 from app.services import image_service as image_service_module
+from app.services.filesystem_storage import FileSystemStorage
 from app.services.image_service import ImageService, ImageTooLargeError
-from app.services.object_store import FileSystemStorage
 from tests.image_helpers import stored_image_file
 
 
@@ -182,7 +182,6 @@ class TestSaveAllSizesResizesFromSource:
         # thumbnail size. Each pass must start from a fresh copy of the source.
         svc = ImageService(FileSystemStorage(tmp_path))
         source = Image.new("RGB", (2000, 2000), (10, 200, 30))
-        (tmp_path / "u").mkdir()
 
         paths = svc._write_variants(source, "u")
 

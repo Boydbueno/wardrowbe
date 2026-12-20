@@ -96,7 +96,7 @@ async def detect_garments(
     await rate_limit_by_user(current_user.id, "detect-garments", max_requests=10, window_seconds=60)
 
     try:
-        photo = await asyncio.to_thread(get_object_store().read, item.image_path)
+        image = await asyncio.to_thread(get_object_store().read, item.image_path)
     except FileNotFoundError as e:
         raise _image_not_found() from e
 
@@ -106,7 +106,7 @@ async def detect_garments(
         )
     ).scalar_one_or_none()
     try:
-        garments = await AIService(endpoints=ai_endpoints).detect_garments(photo)
+        garments = await AIService(endpoints=ai_endpoints).detect_garments(image)
     except Exception as e:
         logger.error(f"Garment detection failed for item {item_id}: {e}")
         raise CodedHTTPException(
@@ -166,7 +166,7 @@ async def split_item(
 
     image_service = ImageService()
     try:
-        photo = await asyncio.to_thread(image_service.store.read, locked.image_path)
+        image = await asyncio.to_thread(image_service.store.read, locked.image_path)
     except FileNotFoundError as e:
         raise _image_not_found() from e
 
@@ -179,7 +179,7 @@ async def split_item(
             try:
                 crop = await asyncio.to_thread(
                     image_service.crop_image,
-                    photo,
+                    image,
                     box.left,
                     box.top,
                     box.width,

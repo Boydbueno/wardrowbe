@@ -173,7 +173,6 @@ class TestRestoreOriginalEndpoint:
         assert response.status_code == 200
         data = response.json()
         assert data["original_image_path"] is None
-        ImageService()
         assert _close(_pixel(stored_image_file(data["image_path"])), GREEN)
         assert not stored_image_file(backup_path).exists()
 
@@ -226,7 +225,6 @@ class TestReplaceImageEndpoint:
         db_session: AsyncSession,
         item_with_image: ClothingItem,
     ):
-        ImageService()
         old_paths = {
             "image_path": item_with_image.image_path,
             "medium_path": item_with_image.medium_path,

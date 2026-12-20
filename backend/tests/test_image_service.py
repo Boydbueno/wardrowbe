@@ -5,8 +5,8 @@ from PIL import Image
 
 from app.models.item import ClothingItem
 from app.models.user import User
+from app.services.filesystem_storage import FileSystemStorage
 from app.services.image_service import VARIANTS, ImageService
-from app.services.object_store import FileSystemStorage
 from tests.image_helpers import stored_image_file
 
 GREEN = (10, 200, 30)
@@ -79,7 +79,7 @@ class TestVariantTable:
             )
 
 
-class TestRegenerateThumbnailsScript:
+class TestRegenerateVariants:
     def test_rewrites_derived_variants_from_the_table(self, tmp_path):
         original = tmp_path / "user" / "abc.jpg"
         original.parent.mkdir()
