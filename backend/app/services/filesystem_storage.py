@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from fastapi.responses import FileResponse
 
-from app.services.object_store import InvalidObjectKey
+from app.services.object_store import InvalidObjectKey, split_object_key
 
 
 class FileSystemStorage:
@@ -16,12 +16,7 @@ class FileSystemStorage:
         self._root = Path(root).resolve()
 
     def _path(self, key: str) -> Path:
-        parts = key.split("/")
-        if any(part in ("", ".", "..") for part in parts) or any(
-            char in key for char in ("\\", ":", "\x00")
-        ):
-            raise InvalidObjectKey(key)
-        path = self._root.joinpath(*parts)
+        path = self._root.joinpath(*split_object_key(key))
         if not path.resolve().is_relative_to(self._root):
             raise InvalidObjectKey(key)
         return path

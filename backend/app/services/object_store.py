@@ -10,6 +10,16 @@ class InvalidObjectKey(ValueError):
     """The key cannot name an object in this store."""
 
 
+def split_object_key(key: str) -> list[str]:
+    """Validate a relative storage key before using it on disk or in a bucket."""
+    parts = key.split("/")
+    if any(part in ("", ".", "..") for part in parts) or any(
+        char in key for char in ("\\", ":", "\x00")
+    ):
+        raise InvalidObjectKey(key)
+    return parts
+
+
 class ObjectStore(Protocol):
     """Store bytes by relative, slash-delimited key. Report I/O failures as OSError."""
 
