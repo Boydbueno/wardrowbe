@@ -7,8 +7,8 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from app.models.user import User
 from app.services import image_service as image_service_module
+from app.services.filesystem_storage import FileSystemStorage
 from app.services.image_service import ImageService, ImageTooLargeError
-from app.services.object_store import FileSystemStorage
 from tests.image_helpers import stored_image_file
 
 

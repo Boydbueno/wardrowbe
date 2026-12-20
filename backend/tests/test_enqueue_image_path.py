@@ -7,8 +7,8 @@ import pytest
 from httpx import AsyncClient
 from PIL import Image, ImageDraw
 
+from app.services.filesystem_storage import FileSystemStorage
 from app.services.image_service import ImageService
-from app.services.object_store import FileSystemStorage
 
 
 def _image_bytes(i: int) -> bytes:

@@ -12,10 +12,11 @@ import pytest
 from fastapi.responses import Response
 from PIL import Image
 
-from app.services import background_removal, object_store
+from app.services import background_removal
 from app.services.ai_service import ClothingTags
+from app.services.filesystem_storage import FileSystemStorage
 from app.services.image_service import ImageService
-from app.services.object_store import FileSystemStorage, InvalidObjectKey
+from app.services.object_store import InvalidObjectKey
 from app.utils.signed_urls import sign_image_url
 from app.workers import tagging
 from app.workers.background_removal import remove_item_background_job
@@ -151,7 +152,7 @@ async def test_photo_lifecycle_with_no_filesystem_paths(
     client, auth_headers, session_maker, monkeypatch
 ):
     store = MemoryStore()
-    monkeypatch.setattr(object_store, "FileSystemStorage", lambda root: store)
+    monkeypatch.setattr("app.services.filesystem_storage.FileSystemStorage", lambda root: store)
     redis = AsyncMock()
     redis.enqueue_job.return_value = SimpleNamespace(job_id=str(uuid4()))
     monkeypatch.setattr("app.api.items.create_pool", AsyncMock(return_value=redis))
