@@ -269,8 +269,10 @@ async def tag_item_image(
             if item is None:
                 raise ItemVanishedError(f"Item {item_id} not visible to worker")
 
-            # The database may name a newer photo. Older producers queued a full path,
-            # so use only its owner folder and filename for the fallback.
+            # The queued image reference predates any photo change since queueing; a background
+            # removal leaves the old object behind as the backup, so existence proves nothing.
+            # Prefer the database key. Older producers queued a full path, so use only its
+            # owner folder and filename for the fallback.
             store = get_object_store()
             queued_key = "/".join(image_path.replace("\\", "/").split("/")[-2:])
             try:

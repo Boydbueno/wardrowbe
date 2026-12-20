@@ -141,7 +141,17 @@ class ImageService:
     async def process_and_store(
         self, user_id: uuid.UUID, image_data: bytes, original_filename: str
     ) -> dict[str, str]:
-        """Encode and store photo variants, returning their keys and the perceptual hash."""
+        """
+        Process an uploaded image and store all sizes.
+
+        Returns the object key of each variant plus the pHash:
+        {
+            "image_path": "user_id/20240116_123456_abc123.jpg",
+            "medium_path": "user_id/20240116_123456_abc123_medium.jpg",
+            "thumbnail_path": "user_id/20240116_123456_abc123_thumb.jpg",
+            "image_hash": "c3d4...",
+        }
+        """
         return await asyncio.to_thread(
             self._process_and_store, user_id, image_data, original_filename
         )
@@ -152,17 +162,6 @@ class ImageService:
         image_data: bytes,
         original_filename: str,
     ) -> dict[str, str]:
-        """
-        Process an uploaded image and store all sizes.
-
-        Returns the relative path of each variant plus the pHash:
-        {
-            "image_path": "user_id/20240116_123456_abc123.jpg",
-            "medium_path": "user_id/20240116_123456_abc123_medium.jpg",
-            "thumbnail_path": "user_id/20240116_123456_abc123_thumb.jpg",
-            "image_hash": "c3d4...",
-        }
-        """
         # Validate file extension
         ext = Path(original_filename).suffix.lower()
         if ext not in ALLOWED_EXTENSIONS:
