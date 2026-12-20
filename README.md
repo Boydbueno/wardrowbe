@@ -363,8 +363,8 @@ See [.env.example](.env.example) for all options.
 Wardrowbe stores photos, display variants, and undo backups on disk by default.
 The API and both workers use the same uploads volume and `STORAGE_PATH`.
 
-To select an S3-compatible object store, set these values on the API, tagging worker, and image
-worker. The bundled Compose files share these settings across all three.
+To select an S3-compatible object store, set these environment variables on the API,
+tagging worker, and image worker.
 
 | Variable | Value |
 |---|---|
@@ -377,9 +377,9 @@ worker. The bundled Compose files share these settings across all three.
 | `AWS_RESPONSE_CHECKSUM_VALIDATION` | `when_supported` (default) or `when_required` for providers that require it |
 
 Keep the bucket private. Configure an AWS IAM role or another standard SDK
-credential source for all three services. Compose also forwards
-`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` to those
-services. On Amazon S3, keep Block Public Access enabled and grant `s3:GetObject`,
+credential source for all three services. The SDK also accepts `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` through the process environment.
+On Amazon S3, keep Block Public Access enabled and grant `s3:GetObject`,
 `s3:PutObject`, and `s3:DeleteObject` on the photo objects. Grant `s3:ListBucket`
 on the dedicated bucket so S3 can report a missing key as a 404. On other
 providers, grant equivalent bucket-scoped access using the provider's permission model.
@@ -396,7 +396,7 @@ return the complete image.
 
 For a Garage instance configured with region `garage`, create a private bucket
 and a dedicated access key with read and write permissions on that bucket. Set
-the following in `.env`, using your own S3 endpoint and credentials.
+the following environment values, using your own S3 endpoint and credentials.
 
 ```dotenv
 IMAGE_STORAGE_BACKEND=s3
