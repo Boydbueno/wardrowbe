@@ -10,15 +10,19 @@ from botocore.response import StreamingBody
 from botocore.stub import ANY, Stubber
 from PIL import Image
 from pydantic import ValidationError
+from sqlalchemy import func, update
 from starlette.requests import ClientDisconnect
 
 from app.config import Settings
+from app.models.item import ImageDeletion
 from app.services import object_store, s3_storage
 from app.services.filesystem_storage import FileSystemStorage
+from app.services.image_cleanup import commit_image_changes
 from app.services.image_service import VARIANTS, ImageService
 from app.services.object_store import InvalidObjectKey
 from app.services.s3_storage import S3Storage
 from app.utils.signed_urls import sign_image_url
+from app.workers.image_worker import retry_image_deletions
 
 BUCKET = "wardrowbe-private-test"
 REGION = "eu-west-1"
@@ -320,4 +324,44 @@ async def test_s3_response_reads_lazily_and_closes_on_disconnect(aws_client):
             await response({"type": "http", "asgi": {"spec_version": "2.4"}}, receive, send)
         with pytest.raises(ValueError, match="closed file"):
             body.tell()
+        stub.assert_no_pending_responses()
+
+
+async def test_s3_failed_deletion_is_hidden_and_retried(
+    aws_client, client, session_maker, monkeypatch
+):
+    store = S3Storage(BUCKET, prefix="photos")
+    monkeypatch.setattr("app.services.image_service.get_object_store", lambda: store)
+    monkeypatch.setattr("app.api.images.get_object_store", lambda: store)
+    key = f"{uuid4()}/photo.jpg"
+    params = _objects(key)
+    with Stubber(aws_client) as stub:
+        stub.add_client_error(
+            "delete_object",
+            service_error_code="InternalError",
+            http_status_code=500,
+            expected_params=params,
+        )
+        stub.add_response("delete_object", {}, params)
+        stub.add_client_error(
+            "get_object",
+            service_error_code="NoSuchKey",
+            http_status_code=404,
+            expected_params=params,
+        )
+
+        async with session_maker() as db:
+            await commit_image_changes(db, {key})
+            assert await db.get(ImageDeletion, key) is not None
+            await db.execute(
+                update(ImageDeletion).where(ImageDeletion.key == key).values(retry_at=func.now())
+            )
+            await db.commit()
+
+        # A failed S3 deletion must not leave the signed image URL usable.
+        assert (await client.get(sign_image_url(key))).status_code == 404
+        await retry_image_deletions({"db_session_factory": session_maker})
+        async with session_maker() as db:
+            assert await db.get(ImageDeletion, key) is None
+        assert (await client.get(sign_image_url(key))).status_code == 404
         stub.assert_no_pending_responses()

@@ -209,20 +209,8 @@ class ImageService:
             image.crop(box).save(output, format="JPEG", quality=VARIANTS[0].quality, optimize=True)
             return output.getvalue()
 
-    def delete_superseded(
-        self, old: Mapping[str, str | None], new: Mapping[str, str | None]
-    ) -> None:
-        """Delete the objects of the columns `new` rewrites that `new` no longer names.
-
-        Columns `new` leaves out (a rotate keeps the backup) are untouched. Call it
-        only after `new` is committed, so a failed commit never leaves a row
-        pointing at a deleted object.
-        """
-        kept = {path for path in new.values() if path}
-        self.delete_images({key: old[key] for key in new if key in old and old[key] not in kept})
-
     def delete_images(self, paths: Mapping[str, str | None]) -> None:
-        """Delete all image objects named by the supplied photo fields."""
+        """Idempotently delete the image objects named by the supplied photo fields."""
         for field, key in paths.items():
             if key and field != "image_hash":
                 self.store.delete(key)

@@ -274,6 +274,10 @@ Replace the code first, then migrate inside the new container, so that old code 
 
 `docker-compose.prod.yml` is a standalone file, so with the production stack every one of these commands takes `-f docker-compose.prod.yml`. Sign-in tokens issued before the upgrade keep working until they expire (7 days).
 
+The upgrade migration creates the image cleanup table. The app removes obsolete
+photo files after the database change commits, and the image worker retries
+failed deletions. The shared uploads volume and existing photo paths carry over.
+
 Upgrading from a release before sign-in identities (the `user_identities` table)? [Sign-in identities](docs/sign-in-identities.md#upgrading-to-sign-in-identities) covers what the migration changes, how to repair accounts if it ran while the old backend was still serving, and how to downgrade.
 
 ## Configuration

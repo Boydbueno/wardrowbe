@@ -66,6 +66,12 @@ from app.schemas.item import (
 )
 from app.services.export_service import ExportService, ExportTooLargeError
 from app.services.family_service import FamilyService
+from app.services.image_cleanup import (
+    IMAGE_FIELDS,
+    commit_image_changes,
+    image_keys,
+    superseded_image_keys,
+)
 from app.services.image_service import ImageService
 from app.services.item_service import ImageJobClaim, ItemService, TagVocabularyError
 from app.utils.auth import get_current_user
@@ -555,37 +561,28 @@ async def bulk_delete_items(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> BulkDeleteResponse:
     item_service = ItemService(db)
-    image_service = ImageService()
+    user_id = current_user.id
     deleted = 0
     failed = 0
     errors: list[str] = []
 
     # Get item IDs to delete
     item_ids, next_cursor, has_more = await _resolve_bulk_item_ids(
-        item_service, current_user.id, request, "delete"
+        item_service, user_id, request, "delete"
     )
 
     for item_id in item_ids:
         try:
-            item = await item_service.get_by_id(item_id, current_user.id)
+            item = await item_service.get_by_id(item_id, user_id, for_update=True)
             if not item:
                 errors.append(f"Item {item_id} not found or not owned by user")
                 failed += 1
                 continue
 
-            await asyncio.to_thread(
-                image_service.delete_images,
-                {
-                    "image_path": item.image_path,
-                    "medium_path": item.medium_path,
-                    "thumbnail_path": item.thumbnail_path,
-                    "original_backup_path": item.original_image_path,
-                },
-            )
-
-            await item_service.delete(item)
+            await _delete_item_and_images(db, item_service, item)
             deleted += 1
         except Exception as e:
+            await db.rollback()
             logger.error(f"Failed to delete item {item_id}: {e}")
             errors.append(f"Failed to delete item {item_id}")
             failed += 1
@@ -1352,6 +1349,20 @@ async def update_item(
     return ItemResponse.model_validate(item)
 
 
+def _item_photo_keys(photo: ClothingItem | ItemImage) -> set[str]:
+    return image_keys({field: getattr(photo, field, None) for field in IMAGE_FIELDS})
+
+
+async def _delete_item_and_images(
+    db: AsyncSession, item_service: ItemService, item: ClothingItem
+) -> None:
+    keys = _item_photo_keys(item)
+    for photo in item.additional_images:
+        keys.update(_item_photo_keys(photo))
+    await item_service.delete(item)
+    await commit_image_changes(db, keys)
+
+
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_item(
     item_id: UUID,
@@ -1359,23 +1370,12 @@ async def delete_item(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> None:
     item_service = ItemService(db)
-    item = await item_service.get_by_id(item_id, current_user.id)
+    item = await item_service.get_by_id(item_id, current_user.id, for_update=True)
 
     if not item:
         raise CodedHTTPException(status.HTTP_404_NOT_FOUND, "ITEM_NOT_FOUND", "Item not found")
 
-    image_service = ImageService()
-    await asyncio.to_thread(
-        image_service.delete_images,
-        {
-            "image_path": item.image_path,
-            "medium_path": item.medium_path,
-            "thumbnail_path": item.thumbnail_path,
-            "original_backup_path": item.original_image_path,
-        },
-    )
-
-    await item_service.delete(item)
+    await _delete_item_and_images(db, item_service, item)
 
 
 @router.post("/{item_id}/archive", response_model=ItemResponse)
@@ -1760,8 +1760,7 @@ async def _rewrite_item_image(
         )
     written = await asyncio.to_thread(rewrite, current)
     await db.execute(update(ClothingItem).where(ClothingItem.id == item.id).values(**written))
-    await db.commit()
-    await asyncio.to_thread(ImageService().delete_superseded, current, written)
+    await commit_image_changes(db, superseded_image_keys(current, written))
     await db.refresh(item, attribute_names=[*written, "updated_at"])
 
 
@@ -1942,7 +1941,9 @@ async def replace_item_image(
     item.thumbnail_path = image_paths["thumbnail_path"]
     item.image_hash = image_paths["image_hash"]
     item.original_image_path = None
-    await db.commit()
+    # Old images are removed only after the new paths are committed, so a failed
+    # commit cannot leave the item pointing at deleted objects.
+    await commit_image_changes(db, image_keys(old_paths))
     await db.refresh(
         item,
         attribute_names=[
@@ -1954,10 +1955,6 @@ async def replace_item_image(
             "updated_at",
         ],
     )
-
-    # Old files are removed only after the new paths are committed, so a failed
-    # commit cannot leave the item pointing at deleted files
-    await asyncio.to_thread(image_service.delete_images, old_paths)
 
     return ItemResponse.model_validate(item)
 
@@ -1972,7 +1969,7 @@ async def add_item_image(
     image: UploadFile = File(...),
 ) -> ItemImageResponse:
     item_service = ItemService(db)
-    item = await item_service.get_by_id(item_id, current_user.id)
+    item = await item_service.get_by_id(item_id, current_user.id, for_update=True)
 
     if not item:
         raise CodedHTTPException(status.HTTP_404_NOT_FOUND, "ITEM_NOT_FOUND", "Item not found")
@@ -2031,7 +2028,7 @@ async def delete_item_image(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> None:
     item_service = ItemService(db)
-    item = await item_service.get_by_id(item_id, current_user.id)
+    item = await item_service.get_by_id(item_id, current_user.id, for_update=True)
 
     if not item:
         raise CodedHTTPException(status.HTTP_404_NOT_FOUND, "ITEM_NOT_FOUND", "Item not found")
@@ -2044,19 +2041,9 @@ async def delete_item_image(
     if not item_image:
         raise CodedHTTPException(status.HTTP_404_NOT_FOUND, "IMAGE_NOT_FOUND", "Image not found")
 
-    # Delete image files
-    image_service_inst = ImageService()
-    await asyncio.to_thread(
-        image_service_inst.delete_images,
-        {
-            "image_path": item_image.image_path,
-            "medium_path": item_image.medium_path,
-            "thumbnail_path": item_image.thumbnail_path,
-        },
-    )
-
+    keys = _item_photo_keys(item_image)
     await db.delete(item_image)
-    await db.flush()
+    await commit_image_changes(db, keys)
 
 
 @router.patch("/{item_id}/images/reorder", response_model=list[ItemImageResponse])
@@ -2094,7 +2081,7 @@ async def set_primary_image(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> ItemResponse:
     item_service = ItemService(db)
-    item = await item_service.get_by_id(item_id, current_user.id)
+    item = await item_service.get_by_id(item_id, current_user.id, for_update=True)
 
     if not item:
         raise CodedHTTPException(status.HTTP_404_NOT_FOUND, "ITEM_NOT_FOUND", "Item not found")

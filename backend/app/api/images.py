@@ -8,6 +8,7 @@ from fastapi.responses import Response
 
 from app.database import DbSession
 from app.models import User
+from app.models.item import ImageDeletion
 from app.services.family_service import FamilyService
 from app.services.image_service import IMAGE_MIME_TYPES
 from app.services.object_store import InvalidObjectKey, get_object_store
@@ -64,6 +65,9 @@ async def get_image(
 
     if not can_access:
         raise CodedHTTPException(status.HTTP_401_UNAUTHORIZED, "ACCESS_DENIED", "Access denied")
+
+    if await db.get(ImageDeletion, path):
+        raise CodedHTTPException(status.HTTP_404_NOT_FOUND, "IMAGE_NOT_FOUND", "Image not found")
 
     ext = filename.rsplit(".", 1)[-1].lower()
     content_type = IMAGE_MIME_TYPES.get(f".{ext}", "image/jpeg")
