@@ -145,6 +145,14 @@ export function OutfitCard({ outfit, onClick, selectMode, selected, onSelect }: 
         selectMode && selected && 'ring-2 ring-primary shadow-md'
       )}
       onClick={handleCardClick}
+      role={onClick && !selectMode ? 'button' : undefined}
+      tabIndex={onClick && !selectMode ? 0 : undefined}
+      onKeyDown={onClick && !selectMode ? (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onClick();
+        }
+      } : undefined}
     >
       <CardContent className="p-0">
         <div className="relative aspect-[5/4] bg-muted">

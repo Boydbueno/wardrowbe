@@ -6,9 +6,21 @@
   "familyNameExample": "例如：张家",
   "familyNamePlaceholder": "家庭名称",
   "familyOutfits": {
+    "enableFeed": "启用家庭动态",
     "description": "浏览和评价家人的穿搭",
     "openFeed": "打开家庭动态",
     "title": "家庭穿搭"
+  },
+  "browsing": {
+    "garmentDetails": "衣物详情",
+    "size": "尺码",
+    "careInstructions": "护理说明",
+    "enable": "开启家庭浏览",
+    "description": "家庭成员可以查看彼此的衣橱和穿搭，包括待处理的建议。",
+    "viewer": "选择要查看其衣橱或穿搭的家庭成员",
+    "noItems": "此衣橱为空。",
+    "noOutfits": "没有可显示的穿搭。",
+    "mine": "我的"
   },
   "feed": {
     "lookbook": "造型册",

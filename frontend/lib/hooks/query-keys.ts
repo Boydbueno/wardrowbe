@@ -11,6 +11,7 @@ const OUTFITS = ['outfits'] as const;
 const CALENDAR_OUTFITS = ['calendarOutfits'] as const;
 const PENDING_OUTFITS = ['pendingOutfits'] as const;
 const FAMILY_OUTFITS = ['familyOutfits'] as const;
+const FAMILY_BROWSE = ['familyBrowse'] as const;
 const ANALYTICS = ['analytics'] as const;
 const LEARNING = ['learning'] as const;
 const PAIRINGS = ['pairings'] as const;
@@ -27,6 +28,7 @@ export const queryKeys = {
   weather: ['weather'] as const,
   preferences: ['preferences'] as const,
   family: ['family'] as const,
+  familyBrowse: FAMILY_BROWSE,
 
   items: {
     all: ITEMS,
@@ -98,3 +100,7 @@ export const queryKeys = {
   schedules: ['schedules'] as const,
   notificationHistory: (limit: number) => ['notification-history', limit] as const,
 };
+
+export function familyBrowseKey(key: readonly unknown[], memberId?: string) {
+  return memberId ? [...FAMILY_BROWSE, memberId, ...key] : key;
+}

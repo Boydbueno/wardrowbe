@@ -285,6 +285,7 @@
       "deleteImage": "이미지 삭제",
       "findMatchingOutfits": "어울리는 코디 찾기",
       "nextImage": "다음 이미지",
+      "showImage": "전체 {total, number}장 중 {current, number}번째 이미지 보기",
       "previousImage": "이전 이미지",
       "reanalyzeAndReplace": "AI 태그 다시 분석하고 바꾸기",
       "reanalyzeWithAI": "AI로 재분석",

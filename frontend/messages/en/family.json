@@ -6,9 +6,21 @@
   "familyNameExample": "e.g., The Smith Family",
   "familyNamePlaceholder": "Family name",
   "familyOutfits": {
+    "enableFeed": "Enable family feed",
     "description": "Browse and rate your family members' outfits",
     "openFeed": "Open Family Feed",
     "title": "Family Outfits"
+  },
+  "browsing": {
+    "garmentDetails": "Garment details",
+    "size": "Size",
+    "careInstructions": "Care instructions",
+    "enable": "Enable family browsing",
+    "description": "Family members can view each other’s wardrobes and outfits, including pending suggestions.",
+    "viewer": "Choose whose wardrobe or outfits to view",
+    "noItems": "This wardrobe is empty.",
+    "noOutfits": "No outfits to show.",
+    "mine": "My own"
   },
   "feed": {
     "lookbook": "Lookbook",

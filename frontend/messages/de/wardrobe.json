@@ -285,6 +285,7 @@
       "deleteImage": "Bild löschen",
       "findMatchingOutfits": "Passende Outfits finden",
       "nextImage": "Nächstes Bild",
+      "showImage": "Bild {current, number} von {total, number} anzeigen",
       "previousImage": "Vorheriges Bild",
       "reanalyzeAndReplace": "KI-Tags neu analysieren und ersetzen",
       "reanalyzeWithAI": "Erneut mit KI analysieren",

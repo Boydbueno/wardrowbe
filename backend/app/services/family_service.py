@@ -3,6 +3,7 @@ import string
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from fastapi import status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -10,6 +11,7 @@ from sqlalchemy.orm import selectinload
 from app.models.family import Family, FamilyInvite, FamilyRole
 from app.models.user import User
 from app.schemas.family import FamilyCreate, FamilyUpdate, InviteMemberRequest
+from app.utils.errors import CodedHTTPException
 
 INVITE_TTL = timedelta(days=7)
 
@@ -48,6 +50,47 @@ class FamilyService:
             return None
         return await self.get_by_id(user.family_id)
 
+    async def require_feed_enabled(self, family_id: UUID | None) -> None:
+        """Reject feed operations when the family has turned sharing off."""
+        if family_id is None:
+            return
+
+        family = await self.db.get(Family, family_id)
+        if family is not None and not family.family_feed_enabled:
+            raise CodedHTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "FAMILY_FEED_DISABLED",
+                "The family feed is disabled",
+            )
+
+    async def require_browsable_member(self, viewer: User, member_id: UUID) -> UUID:
+        """Authorize read-only browsing of an active member of the viewer's family."""
+        if viewer.family_id is None:
+            raise CodedHTTPException(
+                status.HTTP_403_FORBIDDEN, "NOT_IN_FAMILY", "You must be in a family to browse it"
+            )
+
+        family = await self.db.get(Family, viewer.family_id)
+        if family is None or not family.family_browsing_enabled:
+            raise CodedHTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "FAMILY_BROWSING_DISABLED",
+                "Family browsing is disabled",
+            )
+
+        member = await self.db.scalar(
+            select(User.id).where(
+                User.id == member_id,
+                User.family_id == viewer.family_id,
+                User.is_active.is_(True),
+            )
+        )
+        if member is None:
+            raise CodedHTTPException(
+                status.HTTP_403_FORBIDDEN, "MEMBER_NOT_IN_FAMILY", "User is not in your family"
+            )
+        return member
+
     async def create(self, user: User, family_data: FamilyCreate) -> Family:
         # Generate unique invite code
         invite_code = generate_invite_code()
@@ -71,11 +114,21 @@ class FamilyService:
         return family
 
     async def update(self, family: Family, family_data: FamilyUpdate) -> Family:
-        update_data = family_data.model_dump(exclude_unset=True)
+        """Apply changes while preserving existing and concurrently updated settings."""
+        update_data = family_data.model_dump(exclude_none=True)
+        settings_update = {
+            field: update_data.pop(field)
+            for field in ("family_feed_enabled", "family_browsing_enabled")
+            if field in update_data
+        }
+        if settings_update:
+            # Refresh the ORM state under the row lock before merging concurrent updates.
+            await self.db.refresh(family, attribute_names=["settings"], with_for_update=True)
+            family.settings = {**family.settings, **settings_update}
         for field, value in update_data.items():
             setattr(family, field, value)
         await self.db.flush()
-        await self.db.refresh(family)
+        await self.db.refresh(family, attribute_names=["members", "updated_at"])
         return family
 
     async def regenerate_invite_code(self, family: Family) -> str:

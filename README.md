@@ -48,7 +48,7 @@ Self-hosted wardrobe management with AI-powered outfit recommendations. Take pho
 - **Photo-based wardrobe** - Upload photos, AI extracts clothing details automatically
 - **Smart recommendations** - Outfits matched to weather, occasion, and your preferences
 - **Scheduled notifications** - Daily outfit suggestions via ntfy/Mattermost/email
-- **Family support** - Manage wardrobes for household members
+- **Family support** - Manage wardrobes for household members. Family admins can turn off the shared outfit feed or enable read-only browsing of each other’s wardrobes and outfits, including pending suggestions, from the **Family** page. Browsing is off by default.
 - **Wear tracking** - History, ratings, and outfit feedback
 - **Analytics** - See what you wear, what you don't, color distribution
 - **Fully self-hosted** - Your data stays on your hardware

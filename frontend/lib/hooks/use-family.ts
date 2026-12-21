@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { api, ApiError } from '@/lib/api';
 import { useSetTokenIfAvailable, applySessionToken } from '@/lib/hooks/use-session-token';
@@ -19,7 +20,7 @@ export function useFamily() {
         if (error instanceof ApiError && error.status === 404) return null;
         throw error;
       }),
-    enabled: status !== 'loading',
+    enabled: status === 'authenticated',
   });
 }
 
@@ -32,6 +33,24 @@ export function useCurrentFamilyMember(family: Family | null | undefined): {
 } {
   const { data: profile, isPending, isError } = useUserProfile();
   return { member: family?.members.find((m) => m.id === profile?.id), isPending, isError };
+}
+
+export function useFamilyBrowse() {
+  const { data: family } = useFamily();
+  const { member } = useCurrentFamilyMember(family);
+  const [selectedMemberId, selectFamilyMember] = useState<string>();
+  const familyMembers = family?.family_browsing_enabled && member
+    ? family.members.filter(({ id }) => id !== member.id)
+    : undefined;
+  const familyMemberId = familyMembers?.some(({ id }) => id === selectedMemberId)
+    ? selectedMemberId
+    : undefined;
+
+  useEffect(() => {
+    if (selectedMemberId && !familyMemberId) selectFamilyMember(undefined);
+  }, [selectedMemberId, familyMemberId]);
+
+  return { familyMembers, familyMemberId, selectFamilyMember };
 }
 
 export function useCreateFamily() {
@@ -54,12 +73,19 @@ export function useUpdateFamily() {
   const { data: session } = useSession();
 
   return useMutation({
-    mutationFn: async (name: string) => {
+    mutationFn: async (changes: Partial<Pick<Family, 'name' | 'family_feed_enabled' | 'family_browsing_enabled'>>) => {
       applySessionToken(session);
-      return api.patch<Family>('/families/me', { name });
+      return api.patch<Family>('/families/me', changes);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.family });
+    onSuccess: (family) => {
+      queryClient.setQueryData(queryKeys.family, family);
+      if (!family.family_feed_enabled) {
+        queryClient.removeQueries({ queryKey: queryKeys.familyOutfits.all });
+      }
+      if (!family.family_browsing_enabled) {
+        queryClient.removeQueries({ queryKey: queryKeys.familyBrowse });
+      }
+      return queryClient.invalidateQueries({ queryKey: queryKeys.family });
     },
   });
 }
@@ -104,6 +130,7 @@ export function useLeaveFamily() {
       return api.post<{ message: string }>('/families/me/leave');
     },
     onSuccess: () => {
+      queryClient.removeQueries({ queryKey: queryKeys.familyBrowse });
       queryClient.invalidateQueries({ queryKey: queryKeys.family });
     },
   });

@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
@@ -20,6 +20,9 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { OutfitCard } from '@/components/outfits/outfit-card';
+import { FamilyMemberPicker } from '@/components/family-member-picker';
+import { OutfitPreviewDialog } from '@/components/outfit-preview-dialog';
+import { useFamilyBrowse } from '@/lib/hooks/use-family';
 import { OutfitCalendar } from '@/components/outfit-calendar';
 import { BulkActionToolbar, BulkSelection } from '@/components/bulk-action-toolbar';
 import {
@@ -150,9 +153,27 @@ function chipToFilters(
   }
 }
 
-function OutfitsPageContent() {
+function OutfitsFamilyView() {
+  const browse = useFamilyBrowse();
+  return (
+    <OutfitsPageContent
+      key={browse.familyMemberId ?? 'self'}
+      familyMemberId={browse.familyMemberId}
+      memberPicker={<FamilyMemberPicker {...browse} />}
+    />
+  );
+}
+
+function OutfitsPageContent({ familyMemberId, memberPicker }: {
+  familyMemberId?: string;
+  memberPicker: ReactNode;
+}) {
+  const readOnly = !!familyMemberId;
+  const [previewOutfit, setPreviewOutfit] = useState<Outfit | null>(null);
   const t = useTranslations('outfits');
+  const tb = useTranslations('family.browsing');
   const tc = useTranslations('common');
+  const tn = useTranslations('nav');
   const locale = useLocale();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -212,7 +233,7 @@ function OutfitsPageContent() {
     () => (chip === 'my-looks' && sortBy ? { ...filters, sort_by: sortBy } : filters),
     [chip, filters, sortBy],
   );
-  const listQuery = useInfiniteOutfits(listFilters, GRID_PAGE_SIZE);
+  const listQuery = useInfiniteOutfits(listFilters, GRID_PAGE_SIZE, familyMemberId);
   const bulkDeleteOutfits = useBulkDeleteOutfits();
 
   // Clear selection when filters change, but not when another page loads, so that a selection
@@ -227,12 +248,12 @@ function OutfitsPageContent() {
     }
   }, [view]);
 
-  const calendarQuery = useCalendarOutfits(monthRef.year, monthRef.month);
+  const calendarQuery = useCalendarOutfits(monthRef.year, monthRef.month, {}, familyMemberId);
 
-  const lookbookProbe = useOutfits({ is_lookbook: true }, 1, 1);
+  const lookbookProbe = useOutfits({ is_lookbook: true }, 1, 1, familyMemberId);
 
   useEffect(() => {
-    if (defaultChecked) return;
+    if (readOnly || defaultChecked) return;
     if (urlFilter !== 'all' || urlView === 'calendar') {
       setDefaultChecked(true);
       return;
@@ -245,7 +266,7 @@ function OutfitsPageContent() {
       }
       setDefaultChecked(true);
     }
-  }, [defaultChecked, lookbookProbe.data, urlFilter, urlView, searchParams, router]);
+  }, [readOnly, defaultChecked, lookbookProbe.data, urlFilter, urlView, searchParams, router]);
 
   const updateQuery = useCallback(
     (next: {
@@ -425,10 +446,11 @@ function OutfitsPageContent() {
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">{t('title')}</h1>
-          <p className="text-muted-foreground">{t('subtitle')}</p>
+          <h1 className="text-2xl font-bold tracking-tight">{readOnly ? tn('outfits') : t('title')}</h1>
+          {!readOnly && <p className="text-muted-foreground">{t('subtitle')}</p>}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {memberPicker}
           <div
             className="inline-flex rounded-full border-2 border-muted overflow-hidden"
             role="group"
@@ -463,7 +485,7 @@ function OutfitsPageContent() {
               {t('viewCalendar')}
             </button>
           </div>
-          {view === 'list' && (
+          {!readOnly && view === 'list' && (
             <Button
               variant={selectMode ? 'secondary' : 'outline'}
               onClick={handleToggleSelectMode}
@@ -472,12 +494,14 @@ function OutfitsPageContent() {
               {selectMode ? tc('cancel') : t('bulkActions.select')}
             </Button>
           )}
-          <Button asChild>
-            <Link href="/dashboard/outfits/new">
-              <Plus className="h-4 w-4 mr-2" />
-              {t('newOutfit')}
-            </Link>
-          </Button>
+          {!readOnly && (
+            <Button asChild>
+              <Link href="/dashboard/outfits/new">
+                <Plus className="h-4 w-4 mr-2" />
+                {t('newOutfit')}
+              </Link>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -565,9 +589,9 @@ function OutfitsPageContent() {
           ) : outfits.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
               <p className="text-muted-foreground mb-6 max-w-sm">
-                {t(chip === 'my-looks' && notWorn ? 'empty.notWorn' : EMPTY_KEYS[chip])}
+                {readOnly && chip === 'all' ? tb('noOutfits') : t(chip === 'my-looks' && notWorn ? 'empty.notWorn' : EMPTY_KEYS[chip])}
               </p>
-              {chip === 'my-looks' && !notWorn && (
+              {!readOnly && chip === 'my-looks' && !notWorn && (
                 <Button asChild>
                   <Link href="/dashboard/outfits/new">
                     <Plus className="h-4 w-4 mr-2" />
@@ -590,6 +614,7 @@ function OutfitsPageContent() {
                       selectMode={selectMode}
                       selected={isSelected}
                       onSelect={handleSelect}
+                      onClick={readOnly ? () => setPreviewOutfit(outfit) : undefined}
                     />
                   );
                 })}
@@ -673,13 +698,21 @@ function OutfitsPageContent() {
                 )}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {(selectedDate ? selectedDayOutfits : calendarOutfits).map((outfit) => (
-                    <OutfitCard key={outfit.id} outfit={outfit} />
+                    <OutfitCard
+                      key={outfit.id}
+                      outfit={outfit}
+                      onClick={readOnly ? () => setPreviewOutfit(outfit) : undefined}
+                    />
                   ))}
                 </div>
               </>
             )}
           </div>
         </div>
+      )}
+
+      {previewOutfit && (
+        <OutfitPreviewDialog outfit={previewOutfit} open onClose={() => setPreviewOutfit(null)} readOnly />
       )}
 
       {selectMode && (
@@ -713,7 +746,7 @@ export default function OutfitsPage() {
         </div>
       }
     >
-      <OutfitsPageContent />
+      <OutfitsFamilyView />
     </Suspense>
   );
 }

@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
@@ -277,12 +278,23 @@ function FamilyView() {
   const handleUpdateName = async () => {
     if (!newName.trim()) return;
     try {
-      await updateFamily.mutateAsync(newName.trim());
+      await updateFamily.mutateAsync({ name: newName.trim() });
       toast.success(t('toasts.nameUpdated'));
       setEditingName(false);
       setNewName('');
     } catch (error) {
       toast.error(describeError(error, t('toasts.nameUpdateFailed')));
+    }
+  };
+
+  const handleUpdateSharing = async (
+    setting: 'family_feed_enabled' | 'family_browsing_enabled',
+    enabled: boolean,
+  ) => {
+    try {
+      await updateFamily.mutateAsync({ [setting]: enabled });
+    } catch (error) {
+      toast.error(describeError(error));
     }
   };
 
@@ -582,24 +594,55 @@ function FamilyView() {
         </Card>
       )}
 
-      {/* Family Outfits Feed */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Shirt className="h-5 w-5" />
-            {t('familyOutfits.title')}
-          </CardTitle>
-          <CardDescription>{t('familyOutfits.description')}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button asChild className="w-full">
-            <Link href="/dashboard/family/feed">
-              <Star className="mr-2 h-4 w-4" />
-              {t('familyOutfits.openFeed')}
-            </Link>
-          </Button>
-        </CardContent>
-      </Card>
+      {(isAdmin || family.family_feed_enabled) && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Shirt className="h-5 w-5" />
+              {t('familyOutfits.title')}
+            </CardTitle>
+            <CardDescription>{t('familyOutfits.description')}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {isAdmin && (
+              <div className="flex items-center justify-between gap-4">
+                <Label htmlFor="family-feed-enabled">{t('familyOutfits.enableFeed')}</Label>
+                <Switch
+                  id="family-feed-enabled"
+                  checked={family.family_feed_enabled}
+                  disabled={updateFamily.isPending}
+                  onCheckedChange={(enabled) => handleUpdateSharing('family_feed_enabled', enabled)}
+                />
+              </div>
+            )}
+            {isAdmin && (
+              <div className="flex items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <Label htmlFor="family-browsing-enabled">{t('browsing.enable')}</Label>
+                  <p id="family-browsing-description" className="text-sm text-muted-foreground">
+                    {t('browsing.description')}
+                  </p>
+                </div>
+                <Switch
+                  id="family-browsing-enabled"
+                  aria-describedby="family-browsing-description"
+                  checked={family.family_browsing_enabled}
+                  disabled={updateFamily.isPending}
+                  onCheckedChange={(enabled) => handleUpdateSharing('family_browsing_enabled', enabled)}
+                />
+              </div>
+            )}
+            {family.family_feed_enabled && (
+              <Button asChild className="w-full">
+                <Link href="/dashboard/family/feed">
+                  <Star className="mr-2 h-4 w-4" />
+                  {t('familyOutfits.openFeed')}
+                </Link>
+              </Button>
+            )}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

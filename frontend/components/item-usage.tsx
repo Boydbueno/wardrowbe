@@ -4,7 +4,7 @@ import { useId } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Shirt } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { useInfiniteOutfits } from '@/lib/hooks/use-outfits';
 import { usePairings } from '@/lib/hooks/use-pairings';
@@ -20,6 +20,7 @@ interface UsageEntry {
   title: string;
   scheduledFor: string | null;
   items: OutfitItem[];
+  onSelect?: () => void;
 }
 
 interface UsageListProps {
@@ -35,7 +36,9 @@ function UsageList({ label, entries, hasMore, loadingMore, onLoadMore }: UsageLi
   const tc = useTranslations('common');
   const typeLabel = useTypeLabel();
   const locale = useLocale();
+  const format = useFormatter();
   const labelId = useId();
+  const rowClass = '-mx-1.5 flex items-center gap-2 rounded-md px-1.5 py-1 text-xs transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
   return (
     <div className="space-y-1">
@@ -43,12 +46,9 @@ function UsageList({ label, entries, hasMore, loadingMore, onLoadMore }: UsageLi
         {label}
       </p>
       <ul aria-labelledby={labelId} className="space-y-0.5">
-        {entries.map((entry) => (
-          <li key={entry.id}>
-            <Link
-              href={`/dashboard/outfits/${entry.id}`}
-              className="-mx-1.5 flex items-center gap-2 rounded-md px-1.5 py-1 text-xs transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
+        {entries.map((entry) => {
+          const content = (
+            <>
               <span className="flex shrink-0 -space-x-1" aria-hidden="true">
                 {entry.items.slice(0, 3).map((item) => (
                   <span
@@ -72,11 +72,24 @@ function UsageList({ label, entries, hasMore, loadingMore, onLoadMore }: UsageLi
                 {entry.scheduledFor ? formatDate(entry.scheduledFor, locale) : t('lookbook')}
               </span>
               <span className="sr-only">
-                {entry.items.map((item) => item.name || typeLabel(item.type)).join(', ')}
+                {format.list(entry.items.map((item) => item.name || typeLabel(item.type)), { type: 'conjunction' })}
               </span>
-            </Link>
-          </li>
-        ))}
+            </>
+          );
+          return (
+            <li key={entry.id}>
+              {entry.onSelect ? (
+                <button type="button" className={`${rowClass} w-full text-left`} onClick={entry.onSelect}>
+                  {content}
+                </button>
+              ) : (
+                <Link href={`/dashboard/outfits/${entry.id}`} className={rowClass}>
+                  {content}
+                </Link>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {hasMore && (
         <Button
@@ -95,13 +108,29 @@ function UsageList({ label, entries, hasMore, loadingMore, onLoadMore }: UsageLi
 }
 
 export function ItemUsage({ itemId }: { itemId: string }) {
-  const t = useTranslations('wardrobe.itemDetail.usage');
-  const getTitle = useOutfitTitle();
   const outfits = useInfiniteOutfits({ item_id: itemId, is_pairing: false }, PAGE_SIZE);
   const pairings = usePairings(PAGE_SIZE, { itemId });
+  return <ItemUsageResults outfits={outfits} pairings={pairings} />;
+}
 
+export function SharedItemUsage({ itemId, familyMemberId, onOutfitSelect }: {
+  itemId: string;
+  familyMemberId: string;
+  onOutfitSelect: (outfit: Outfit) => void;
+}) {
+  const outfits = useInfiniteOutfits({ item_id: itemId }, PAGE_SIZE, familyMemberId);
+  return <ItemUsageResults outfits={outfits} onOutfitSelect={onOutfitSelect} />;
+}
+
+function ItemUsageResults({ outfits, pairings, onOutfitSelect }: {
+  outfits: ReturnType<typeof useInfiniteOutfits>;
+  pairings?: ReturnType<typeof usePairings>;
+  onOutfitSelect?: (outfit: Outfit) => void;
+}) {
+  const t = useTranslations('wardrobe.itemDetail.usage');
+  const getTitle = useOutfitTitle();
   const outfitPages = outfits.data?.pages ?? [];
-  const pairingPages = pairings.data?.pages ?? [];
+  const pairingPages = pairings?.data?.pages ?? [];
   const outfitTotal = outfitPages[0]?.total ?? 0;
   const pairingTotal = pairingPages[0]?.total ?? 0;
 
@@ -112,6 +141,7 @@ export function ItemUsage({ itemId }: { itemId: string }) {
       title: getTitle(outfit),
       scheduledFor: outfit.scheduled_for,
       items: outfit.items,
+      onSelect: onOutfitSelect ? () => onOutfitSelect(outfit) : undefined,
     }));
   const pairingEntries: UsageEntry[] = pairingPages
     .flatMap((page) => page.pairings)
@@ -122,9 +152,9 @@ export function ItemUsage({ itemId }: { itemId: string }) {
       items: pairing.items,
     }));
 
-  const failed = outfits.isError || pairings.isError;
+  const failed = outfits.isError || pairings?.isError;
   let body;
-  if (outfits.isPending || pairings.isPending) {
+  if (outfits.isPending || pairings?.isPending) {
     body = (
       <div className="space-y-1.5" aria-hidden="true">
         <div className="h-6 animate-pulse rounded-md bg-muted" />
@@ -146,7 +176,7 @@ export function ItemUsage({ itemId }: { itemId: string }) {
             onLoadMore={() => outfits.fetchNextPage()}
           />
         )}
-        {pairingTotal > 0 && (
+        {pairings && pairingTotal > 0 && (
           <UsageList
             label={t('pairings', { count: pairingTotal })}
             entries={pairingEntries}

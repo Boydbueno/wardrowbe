@@ -285,6 +285,7 @@
       "deleteImage": "Supprimer l'image",
       "findMatchingOutfits": "Trouver des tenues assorties",
       "nextImage": "Image suivante",
+      "showImage": "Afficher l’image {current, number} sur {total, number}",
       "previousImage": "Image précédente",
       "reanalyzeAndReplace": "Réanalyser et remplacer les tags IA",
       "reanalyzeWithAI": "Ré-analyser avec l'IA",
