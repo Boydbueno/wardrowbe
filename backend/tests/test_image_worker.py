@@ -1,5 +1,6 @@
 import asyncio
 from io import BytesIO
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -16,6 +17,7 @@ from app.workers.image_worker import ImageWorkerSettings
 from app.workers.queues import IMAGE_QUEUE, TAGGING_QUEUE, queue_for_kind
 from app.workers.rotation import rotate_item_image_job
 from app.workers.worker import WorkerSettings
+from tests.image_helpers import stored_image_file
 
 JOB_ID = "image-job-id"
 CTX = {"job_id": JOB_ID}
@@ -103,15 +105,14 @@ class TestRotateItemImageJob:
         self, db_session: AsyncSession, test_user: User
     ):
         item = await _make_item(db_session, test_user)
-        svc = ImageService()
-        assert Image.open(svc.get_image_path(item.image_path)).size == (400, 600)
+        assert Image.open(stored_image_file(item.image_path)).size == (400, 600)
 
         get_db, close_db = _job_on(db_session)
         with get_db, close_db:
             result = await rotate_item_image_job(CTX, str(item.id), "cw")
 
         assert result["status"] == "success"
-        assert Image.open(svc.get_image_path(item.image_path)).size == (600, 400)
+        assert Image.open(stored_image_file(item.image_path)).size == (600, 400)
         refreshed = await _get_item(db_session, item.id)
         assert refreshed.status == ItemStatus.ready
         assert refreshed.processing_kind is None
@@ -120,14 +121,13 @@ class TestRotateItemImageJob:
     @pytest.mark.asyncio
     async def test_regenerates_every_size(self, db_session: AsyncSession, test_user: User):
         item = await _make_item(db_session, test_user)
-        svc = ImageService()
 
         get_db, close_db = _job_on(db_session)
         with get_db, close_db:
             await rotate_item_image_job(CTX, str(item.id), "cw")
 
-        medium = Image.open(svc.get_image_path(item.medium_path)).size
-        thumb = Image.open(svc.get_image_path(item.thumbnail_path)).size
+        medium = Image.open(stored_image_file(item.medium_path)).size
+        thumb = Image.open(stored_image_file(item.thumbnail_path)).size
         assert medium[0] > medium[1]
         assert thumb[0] > thumb[1]
 
@@ -312,7 +312,9 @@ class TestImageJobFinish:
             await db_session.commit()
             return out
 
-        with patch("app.workers.background_removal.asyncio.to_thread", _work_then_cancel):
+        with patch(
+            "app.workers.background_removal.asyncio", SimpleNamespace(to_thread=_work_then_cancel)
+        ):
             result = await _run("background_removal", db_session, item_id, final_status="error")
 
         assert result["status"] == "success"
@@ -329,13 +331,12 @@ class TestImageJobFinish:
         item = await _make_item(
             db_session, test_user, status=ItemStatus.ready, processing_kind=None, ai_job_id=None
         )
-        svc = ImageService()
-        size = Image.open(svc.get_image_path(item.image_path)).size
+        size = Image.open(stored_image_file(item.image_path)).size
 
         result = await _run(kind, db_session, item.id, final_status="ready")
 
         assert result["status"] == "cancelled"
-        assert Image.open(svc.get_image_path(item.image_path)).size == size
+        assert Image.open(stored_image_file(item.image_path)).size == size
         refreshed = await _reload(db_session, item.id)
         assert refreshed.status == ItemStatus.ready
         assert refreshed.ai_started_at is None
