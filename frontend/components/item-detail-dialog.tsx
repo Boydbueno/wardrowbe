@@ -167,6 +167,9 @@ function OwnedItemDetails({ item, open, onOpenChange }: ItemDetailDialogProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showReplaceConfirm, setShowReplaceConfirm] = useState(false);
+  // The AI reads an item's photos only when it analyzes the item, so a photo added since then
+  // counts once the item is analyzed again.
+  const [newPhotoId, setNewPhotoId] = useState<string | null>(null);
   const [showPairingsDialog, setShowPairingsDialog] = useState(false);
   const [editForm, setEditForm] = useState<EditForm>({
     name: '',
@@ -352,6 +355,8 @@ function OwnedItemDetails({ item, open, onOpenChange }: ItemDetailDialogProps) {
         toast.info(tw('ai.retryCooldown', { seconds: result.retry_after_seconds }));
       } else if (replace && result.status === 'already_queued') {
         toast.info(t('replaceAnalysis.alreadyQueued'));
+      } else if (result.status === 'queued') {
+        setNewPhotoId(null);
       }
       // Otherwise status will update to 'processing' and UI will reflect it
     } catch (error) {
@@ -403,6 +408,8 @@ function OwnedItemDetails({ item, open, onOpenChange }: ItemDetailDialogProps) {
   };
 
   const isAnalyzing = reanalyzeItem.isPending || item.status === 'processing';
+  const hasNewPhoto =
+    aiUiEnabled && (item.additional_images ?? []).some((image) => image.id === newPhotoId);
   const processingLabel = item.status === 'processing' ? tagProcessingLabel(item) : null;
 
   // Use signed URL from backend for better quality in detail view
@@ -603,73 +610,100 @@ function OwnedItemDetails({ item, open, onOpenChange }: ItemDetailDialogProps) {
           </>
         }
         gallery={
-          <ItemPhotoGallery
-            item={item}
-            primaryImageUrl={imageUrl}
-            selectedIndex={activeImageIndex}
-            onSelect={setActiveImageIndex}
-            overlay={isAnalyzing && (
-              <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center gap-2">
-                <Loader2 className="h-8 w-8 text-white animate-spin" />
-                <span className="text-white text-sm font-medium">
-                  {processingLabel === 'removing_background'
-                    ? tw('ai.removingBackground')
-                    : processingLabel === 'rotating'
-                      ? tw('ai.rotating')
-                      : t('view.aiAnalyzing')}
-                </span>
-              </div>
-            )}
-            photoActions={isEditing ? (img, index) => (
-              <div className="absolute -top-1 -right-1 flex gap-0.5">
-                <button
-                  className="bg-primary text-primary-foreground rounded-full p-0.5 hover:bg-primary/90"
-                  title={t('titles.setAsPrimary')}
-                  aria-label={t('titles.setAsPrimary')}
-                  onClick={() => {
-                    setPrimary.mutate({ itemId: item.id, imageId: img.id });
-                    setActiveImageIndex(0);
-                  }}
+          <div className="space-y-2">
+            <ItemPhotoGallery
+              item={item}
+              primaryImageUrl={imageUrl}
+              selectedIndex={activeImageIndex}
+              onSelect={setActiveImageIndex}
+              overlay={isAnalyzing && (
+                <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center gap-2">
+                  <Loader2 className="h-8 w-8 text-white animate-spin" />
+                  <span className="text-white text-sm font-medium">
+                    {processingLabel === 'removing_background'
+                      ? tw('ai.removingBackground')
+                      : processingLabel === 'rotating'
+                        ? tw('ai.rotating')
+                        : t('view.aiAnalyzing')}
+                  </span>
+                </div>
+              )}
+              photoActions={isEditing ? (img, index) => (
+                <div className="absolute -top-1 -right-1 flex gap-0.5">
+                  <button
+                    className="bg-primary text-primary-foreground rounded-full p-0.5 hover:bg-primary/90"
+                    title={t('titles.setAsPrimary')}
+                    aria-label={t('titles.setAsPrimary')}
+                    onClick={() => {
+                      setPrimary.mutate({ itemId: item.id, imageId: img.id });
+                      setActiveImageIndex(0);
+                    }}
+                  >
+                    <Star className="h-2.5 w-2.5" />
+                  </button>
+                  <button
+                    className="bg-destructive text-destructive-foreground rounded-full p-0.5 hover:bg-destructive/90"
+                    title={t('titles.deleteImage')}
+                    aria-label={t('titles.deleteImage')}
+                    onClick={() => {
+                      deleteImage.mutate({ itemId: item.id, imageId: img.id });
+                      if (activeImageIndex >= index) setActiveImageIndex((i) => Math.max(0, i - 1));
+                    }}
+                  >
+                    <X className="h-2.5 w-2.5" />
+                  </button>
+                </div>
+              ) : undefined}
+              addPhoto={isEditing && (item.additional_images?.length || 0) < 4 && (
+                <label
+                  className="w-12 h-12 rounded border-2 border-dashed border-muted-foreground/30 flex items-center justify-center cursor-pointer hover:border-primary/50 flex-shrink-0"
                 >
-                  <Star className="h-2.5 w-2.5" />
-                </button>
-                <button
-                  className="bg-destructive text-destructive-foreground rounded-full p-0.5 hover:bg-destructive/90"
-                  title={t('titles.deleteImage')}
-                  aria-label={t('titles.deleteImage')}
-                  onClick={() => {
-                    deleteImage.mutate({ itemId: item.id, imageId: img.id });
-                    if (activeImageIndex >= index) setActiveImageIndex((i) => Math.max(0, i - 1));
-                  }}
-                >
-                  <X className="h-2.5 w-2.5" />
-                </button>
-              </div>
-            ) : undefined}
-            addPhoto={isEditing && (item.additional_images?.length || 0) < 4 && (
-              <label
-                className="w-12 h-12 rounded border-2 border-dashed border-muted-foreground/30 flex items-center justify-center cursor-pointer hover:border-primary/50 flex-shrink-0"
-              >
-                {addImage.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                ) : (
-                  <Plus className="h-4 w-4 text-muted-foreground" />
+                  {addImage.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                  ) : (
+                    <Plus className="h-4 w-4 text-muted-foreground" />
+                  )}
+                  <input
+                    type="file"
+                    accept={ACCEPTED_IMAGE_INPUT}
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        addImage.mutate(
+                          { itemId: item.id, file },
+                          { onSuccess: (image) => setNewPhotoId(image.id) },
+                        );
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              )}
+            />
+            {/* Not a toast: this modal blocks clicks on anything outside it. */}
+            {hasNewPhoto && (
+              <div className="flex items-center justify-between gap-3 rounded-md bg-muted/50 p-2">
+                <p role="status" className="text-xs text-muted-foreground">
+                  {item.status === 'processing'
+                    ? t('actions.imageAddedBusyHint')
+                    : t('actions.imageAddedHint')}
+                </p>
+                {/* The server refuses a re-analysis of an item that is still being processed. */}
+                {item.status !== 'processing' && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-shrink-0"
+                    disabled={isAnalyzing}
+                    onClick={() => setShowReplaceConfirm(true)}
+                  >
+                    {t('actions.reanalyze')}
+                  </Button>
                 )}
-                <input
-                  type="file"
-                  accept={ACCEPTED_IMAGE_INPUT}
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) {
-                      addImage.mutate({ itemId: item.id, file });
-                    }
-                    e.target.value = '';
-                  }}
-                />
-              </label>
+              </div>
             )}
-          />
+          </div>
         }
         footer={!isEditing && (
           <div className="pt-4 border-t mt-4">

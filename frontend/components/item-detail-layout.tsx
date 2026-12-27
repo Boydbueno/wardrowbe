@@ -103,7 +103,7 @@ export function ItemPhotoGallery({
 
   return (
     <div className="space-y-2">
-      <div className="relative aspect-square bg-muted rounded-lg overflow-hidden">
+      <div className="relative aspect-square bg-white rounded-lg overflow-hidden">
         {current && (
           <Image
             key={current.id}
