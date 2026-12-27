@@ -57,7 +57,7 @@ class TestLocalizedDescription:
             patch.object(service, "_preprocess_image", return_value="image-data"),
             patch.object(service, "_call_with_fallback", call),
         ):
-            tags = await service.analyze_image("unused.jpg", locale=locale)
+            tags = await service.analyze_image(lambda: b"unused", locale=locale)
 
         tagging_messages = call.call_args_list[0].args[0]
         description_messages = call.call_args_list[1].args[0]
@@ -79,7 +79,7 @@ class TestLocalizedDescription:
             patch.object(service, "_preprocess_image", return_value="image-data"),
             patch.object(service, "_call_with_fallback", call),
         ):
-            await service.analyze_image("unused.jpg", locale="unexpected")
+            await service.analyze_image(lambda: b"unused", locale="unexpected")
 
         assert "in English" in call.call_args_list[1].args[0][0]["content"]
 
@@ -114,7 +114,7 @@ class TestLocalizedDescription:
             patch.object(service, "_preprocess_image", return_value="image-data"),
             patch.object(service, "_call_with_fallback", call),
         ):
-            tags = await service.analyze_image("unused.jpg", locale="en")
+            tags = await service.analyze_image(lambda: b"unused", locale="en")
 
         assert tags.description == expected
 
@@ -594,7 +594,7 @@ class TestEmptyCompletion:
             patch.object(AIService, "_preprocess_image", return_value="base64data"),
         ):
             with pytest.raises(expected_error, match=message) as exc_info:
-                await service.analyze_image("/fake/image.jpg", locale="en")
+                await service.analyze_image(lambda: b"unused", locale="en")
 
         assert type(exc_info.value) is expected_error
         assert getattr(exc_info.value, "retryable", True) is retryable
@@ -620,7 +620,7 @@ class TestEmptyCompletion:
             ),
             patch.object(AIService, "_preprocess_image", return_value="base64data"),
         ):
-            tags = await service.analyze_image("/fake/image.jpg", locale="en")
+            tags = await service.analyze_image(lambda: b"unused", locale="en")
 
         assert tags.type == "unknown"
         for field, value in expected.items():

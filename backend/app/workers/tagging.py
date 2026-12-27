@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -19,7 +20,7 @@ from app.services.ai_service import (
     repeats_identically,
 )
 from app.services.item_service import status_unless_archived
-from app.services.object_store import get_object_store
+from app.services.object_store import ObjectStore, get_object_store
 from app.utils.errors import Coded
 from app.utils.locale import DEFAULT_LOCALE
 from app.workers.db import get_db_session
@@ -71,6 +72,17 @@ def _tagging_call_budget(ai_service: AIService) -> float:
         MIN_CALL_BUDGET_SECONDS,
         min(raw, worker_job_timeout_seconds() - CALL_BUDGET_MARGIN_SECONDS),
     )
+
+
+def _read_main_photo(store: ObjectStore, key: str, queued_key: str, user_id: UUID) -> bytes:
+    # A rotate or background removal can leave the queued photo behind as a backup.
+    # Prefer the current photo, accepting a legacy queued path only for the same owner.
+    try:
+        return store.read(key)
+    except FileNotFoundError:
+        if queued_key == key or not queued_key.startswith(f"{user_id}/"):
+            raise
+        return store.read(queued_key)
 
 
 async def _clear_ai_started_at(ctx: dict, item_id: str) -> None:
@@ -275,19 +287,7 @@ async def tag_item_image(
             # owner folder and filename for the fallback.
             store = get_object_store()
             queued_key = "/".join(image_path.replace("\\", "/").split("/")[-2:])
-            try:
-                try:
-                    image = await asyncio.to_thread(store.read, item.image_path)
-                except FileNotFoundError:
-                    if queued_key == item.image_path or not queued_key.startswith(
-                        f"{item.user_id}/"
-                    ):
-                        raise
-                    image = await asyncio.to_thread(store.read, queued_key)
-            except FileNotFoundError:
-                logger.error("Image not found for item %s: %s", item_id, item.image_path)
-                await update_item_status_to_error(ctx, item_id, dict(MISSING_PHOTO_FAILURE))
-                return {"status": "error", "error": "Image not found"}
+            read_main = partial(_read_main_photo, store, item.image_path, queued_key, item.user_id)
 
             locale_result = await db.execute(select(User.locale).where(User.id == item.user_id))
             locale = locale_result.scalar_one_or_none() or DEFAULT_LOCALE
@@ -316,9 +316,15 @@ async def tag_item_image(
 
         # Analyze with AI (uses custom endpoints if available)
         ai_service = AIService(endpoints=ai_endpoints)
-        tags = await asyncio.wait_for(
-            ai_service.analyze_image(image, locale=locale), timeout=_tagging_call_budget(ai_service)
-        )
+        try:
+            tags = await asyncio.wait_for(
+                ai_service.analyze_image(read_main, locale=locale),
+                timeout=_tagging_call_budget(ai_service),
+            )
+        except FileNotFoundError:
+            logger.error("Missing primary photo for item %s", item_id)
+            await update_item_status_to_error(ctx, item_id, dict(MISSING_PHOTO_FAILURE))
+            return {"status": "error", "error": "Image not found"}
 
         logger.info(
             f"AI analysis complete for item {item_id}: type={tags.type}, color={tags.primary_color}"

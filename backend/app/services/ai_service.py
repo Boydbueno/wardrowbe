@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import re
+from collections.abc import Callable
 from typing import Literal
 
 import httpx
@@ -579,11 +580,10 @@ class AIService:
             last_error.retryable = True
         return None, last_error, None
 
-    async def analyze_image(self, image_data: bytes, *, locale: str) -> ClothingTags:
-        """Analyze photo bytes and generate garment tags and a localized description."""
-        # PIL preprocessing is CPU-bound and synchronous; run off the event loop so
-        # concurrent tagging jobs don't stall each other's in-flight HTTP reads.
-        image_base64 = await asyncio.to_thread(self._preprocess_image, image_data)
+    async def analyze_image(self, read_image: Callable[[], bytes], *, locale: str) -> ClothingTags:
+        # Load and resize off the event loop so the full-size photo can be
+        # released before either model request starts.
+        image_base64 = await asyncio.to_thread(lambda: self._preprocess_image(read_image()))
 
         # System/user separation for injection protection
         messages_tags = [

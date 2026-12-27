@@ -157,11 +157,11 @@ class TestMissingPhoto:
             patch("app.workers.tagging.get_db_session", return_value=db_session),
             patch("app.workers.tagging.get_object_store", return_value=store),
             patch.object(db_session, "close", new_callable=AsyncMock),
-            patch.object(AIService, "analyze_image", new_callable=AsyncMock) as analyze,
+            patch.object(AIService, "_call_with_fallback", new_callable=AsyncMock) as call,
         ):
             await tag_item_image({"job_try": 1}, str(item.id), str(tmp_path / queued_key))
 
-        analyze.assert_not_awaited()
+        call.assert_not_awaited()
         refreshed = await _get_item(db_session, item.id)
         assert refreshed.status == ItemStatus.error
         assert refreshed.ai_raw_response == {
@@ -196,4 +196,5 @@ class TestMissingPhoto:
             result = await tag_item_image({"job_try": 1}, str(item.id), str(tmp_path / queued_key))
 
         assert result["status"] == "success"
-        analyze.assert_awaited_once_with(b"queued image", locale="en")
+        analyze.assert_awaited_once()
+        assert analyze.await_args.args[0]() == b"queued image"
