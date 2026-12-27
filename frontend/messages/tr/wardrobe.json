@@ -288,6 +288,7 @@
       "deleteImage": "Görseli sil",
       "findMatchingOutfits": "Uyumlu kombinler bul",
       "nextImage": "Sonraki görsel",
+      "showImage": "{total, number} görselden {current, number}. görseli göster",
       "previousImage": "Önceki görsel",
       "reanalyzeAndReplace": "Yeniden analiz et ve yapay zekâ etiketlerini değiştir",
       "reanalyzeWithAI": "Yapay zekâyla yeniden analiz et",

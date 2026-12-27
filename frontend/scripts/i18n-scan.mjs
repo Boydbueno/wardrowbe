@@ -1,6 +1,5 @@
-#!/usr/bin/env node
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative, dirname, resolve } from 'node:path';
+import { join, relative, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
@@ -13,6 +12,8 @@ const SKIP_DIRS = new Set(['node_modules', '.next', 'components/ui', 'app/api'])
 // lib/auth.ts labels are NextAuth provider metadata, which only NextAuth's built-in sign-in page
 // renders; the app replaces that page with its own /login.
 const SKIP_FILES = new Set(['app/layout.tsx', 'app/providers.tsx', 'lib/auth.ts']);
+
+const sourcePath = (file) => relative(ROOT, file).split(sep).join('/');
 
 // These attributes only ever reach the user as text or speech, so a lone lowercase word such as
 // aria-label="required" is copy even though it looks like an identifier.
@@ -96,7 +97,7 @@ function isCopy(raw, { identifierIsCopy = false } = {}) {
 function walk(dir, acc = []) {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
-    const rel = relative(ROOT, full);
+    const rel = sourcePath(full);
     if (SKIP_DIRS.has(entry) || SKIP_DIRS.has(rel)) continue;
     if (statSync(full).isDirectory()) walk(full, acc);
     else if (/\.tsx?$/.test(entry) && !/\.d\.ts$/.test(entry)) acc.push(full);
@@ -190,7 +191,7 @@ export function scanSource(text, fileName) {
 function scanTree() {
   const findings = [];
   for (const file of SCAN_DIRS.flatMap((d) => walk(join(ROOT, d)))) {
-    const rel = relative(ROOT, file);
+    const rel = sourcePath(file);
     if (SKIP_FILES.has(rel)) continue;
     findings.push(...scanSource(readFileSync(file, 'utf8'), rel));
   }

@@ -48,6 +48,7 @@
   "EXPORT_TOO_LARGE": "Du kannst höchstens {limit} Stücke auf einmal exportieren.",
   "EXPO_PUSH_TOKEN_INVALID": "Das ist kein gültiges Expo-Push-Token.",
   "FAMILY_ADMIN_REQUIRED": "Nur Familien-Admins können diese Aktion ausführen",
+  "FAMILY_BROWSING_DISABLED": "Die Familienansicht ist deaktiviert.",
   "FAMILY_FEED_DISABLED": "Der Familien-Feed ist deaktiviert.",
   "FAMILY_NOT_FOUND": "Familie nicht gefunden",
   "FEEDBACK_NOT_FOUND": "Für dieses Outfit gibt es noch kein Feedback.",

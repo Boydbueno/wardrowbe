@@ -11,6 +11,17 @@
     "openFeed": "Aile Akışını Aç",
     "title": "Aile Kombinleri"
   },
+  "browsing": {
+    "garmentDetails": "Giysi ayrıntıları",
+    "size": "Beden",
+    "careInstructions": "Bakım talimatları",
+    "enable": "Aile içinde gezinmeyi etkinleştir",
+    "description": "Aile üyeleri, bekleyen öneriler dahil birbirlerinin gardıroplarını ve kombinlerini görebilir.",
+    "viewer": "Kimin gardırobunu veya kombinlerini görmek istediğinizi seçin",
+    "noItems": "Bu gardırop boş.",
+    "noOutfits": "Gösterilecek kombin yok.",
+    "mine": "Kendim"
+  },
   "feed": {
     "lookbook": "Kombin Albümü",
     "noFamily": {

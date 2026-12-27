@@ -62,6 +62,7 @@
     "title": "{count} Kombin Seçeneği"
   },
   "outfitPreview": {
+    "itemPosition": "{current, number} / {total, number}",
     "familyRatings": {
       "average": "(ort. {rating} <star></star>)",
       "noRatings": "Henüz aile puanı yok.",

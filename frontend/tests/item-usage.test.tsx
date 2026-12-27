@@ -6,6 +6,8 @@ import { NextIntlClientProvider } from 'next-intl'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ItemUsage } from '@/components/item-usage'
+import { ItemDetailDialog } from '@/components/item-detail-dialog'
+import type { Item } from '@/lib/types'
 import { api } from '@/lib/api'
 
 vi.unmock('next-intl')
@@ -69,12 +71,12 @@ function mockApi(responses: Responses) {
   })
 }
 
-function renderUsage() {
+function renderUsage(ui = <ItemUsage itemId="i1" />) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   const messages = Object.fromEntries(
-    ['wardrobe', 'constants', 'common', 'outfits'].map((ns) => [ns, catalog(ns)]),
+    ['wardrobe', 'constants', 'common', 'outfits', 'family', 'suggest'].map((ns) => [ns, catalog(ns)]),
   )
   function Wrapper({ children }: { children: ReactNode }) {
     return (
@@ -85,7 +87,7 @@ function renderUsage() {
       </QueryClientProvider>
     )
   }
-  return render(<ItemUsage itemId="i1" />, { wrapper: Wrapper })
+  return render(ui, { wrapper: Wrapper })
 }
 
 function callsTo(url: string): Params[] {
@@ -225,5 +227,109 @@ describe('ItemUsage', () => {
       'href',
       '/dashboard/outfits/p1',
     )
+  })
+})
+
+describe('shared item detail dialog', () => {
+  it('shows garment details and AI analysis and opens a matching outfit in read-only mode', async () => {
+    vi.mocked(api.get).mockReset()
+    mockApi({
+      outfits: () => page('outfits', [outfit('o1', 'Family look', null)], 1, 1),
+      pairings: () => page('pairings', [], 1, 0),
+    })
+    const tags = {
+      colors: ['blue'],
+      size: 'M',
+      fit: 'relaxed',
+      pattern: 'striped',
+      style: ['casual'],
+      season: ['summer'],
+      formality: 'casual',
+      logprobs_confidence: 0.9,
+      care_instructions: 'Wash cold',
+      source_url: 'https://shop.example/private',
+    }
+    const item: Item = {
+      id: shirt.id,
+      type: shirt.type,
+      name: shirt.name,
+      user_id: 'member-id',
+      favorite: false,
+      image_path: 'member-id/shirt.jpg',
+      tags,
+      colors: ['blue'],
+      material: 'cotton',
+      status: 'ready',
+      ai_processed: true,
+      ai_description: 'Lightweight striped cotton shirt with a relaxed fit.',
+      ai_confidence: 0.8,
+      tagging_status: 'tagged',
+      wear_count: 15,
+      suggestion_count: 0,
+      acceptance_count: 0,
+      wears_since_wash: 0,
+      needs_wash: false,
+      effective_wash_interval: 3,
+      image_url: '/family-shirt.jpg',
+      additional_images: [{
+        id: 'photo-2',
+        item_id: shirt.id,
+        image_path: 'member-id/shirt-back.jpg',
+        image_url: '/family-shirt-back.jpg',
+        position: 1,
+        created_at: '2024-01-03',
+      }],
+      is_archived: false,
+      created_at: '2024-01-03',
+      updated_at: '2024-01-03',
+      purchase_price: 27.5,
+      purchase_date: '2024-01-03',
+    }
+
+    renderUsage(<ItemDetailDialog item={item} familyMemberId="member-id" open onOpenChange={() => {}} />)
+
+    const preview = screen.getByRole('dialog', { name: 'Blue shirt' })
+    const detail = catalog('wardrobe').itemDetail
+    expect(within(preview).getByRole('heading', { name: 'Garment details' })).toBeInTheDocument()
+    expect(within(preview).getByText('M')).toBeInTheDocument()
+    expect(within(preview).getByText('Wash cold')).toBeInTheDocument()
+    expect(within(preview).getByRole('heading', { name: detail.view.aiAnalysis })).toBeInTheDocument()
+    expect(within(preview).getByText(/Lightweight striped cotton shirt/)).toBeInTheDocument()
+    for (const tag of ['Cotton', 'Blue', 'Striped', 'Summer', 'Relaxed fit']) {
+      expect(within(preview).getByText(tag)).toBeInTheDocument()
+    }
+    expect(within(preview).queryByText(/80% complete|90% confident/)).not.toBeInTheDocument()
+    expect(within(preview).queryByText(/27\.5|2024-01-03/)).not.toBeInTheDocument()
+    expect(within(preview).queryByRole('link', { name: /shop\.example/ })).not.toBeInTheDocument()
+    expect(within(preview).queryByText(/Worn 15 times/)).not.toBeInTheDocument()
+    expect(within(preview).queryByRole('button', { name: /Edit item|Rotate|Delete|Log wear|Mark Washed/ })).not.toBeInTheDocument()
+
+    const displayedPhoto = () => {
+      const source = new URL(within(preview).getByAltText('Blue shirt').getAttribute('src')!, 'http://local')
+      return source.searchParams.get('url') ?? source.pathname
+    }
+    expect(displayedPhoto()).toBe('/family-shirt.jpg')
+    const secondPhotoButtons = within(preview).getAllByRole('button', { name: 'Show image 2 of 2' })
+    expect(secondPhotoButtons).toHaveLength(2)
+    expect(secondPhotoButtons[0]).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(within(preview).getByRole('button', { name: detail.titles.nextImage }))
+    expect(displayedPhoto()).toBe('/family-shirt-back.jpg')
+    expect(secondPhotoButtons[0]).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(within(preview).getByRole('button', { name: detail.titles.previousImage }))
+    expect(displayedPhoto()).toBe('/family-shirt.jpg')
+
+    const usedIn = await within(preview).findByRole('list', { name: 'Outfits (1)' })
+    expect(callsTo('/outfits')[0]).toMatchObject({
+      item_id: 'i1',
+      browse_family_member_id: 'member-id',
+    })
+    expect(callsTo('/pairings')).toHaveLength(0)
+    expect(vi.mocked(api.get).mock.calls.map(([url]) => url)).toEqual(['/outfits'])
+    expect(within(usedIn).queryByRole('link')).not.toBeInTheDocument()
+    fireEvent.click(within(usedIn).getByRole('button', { name: /Family look/ }))
+
+    const outfitPreview = await screen.findByRole('dialog', { name: 'Family look' })
+    expect(within(outfitPreview).queryByRole('link')).not.toBeInTheDocument()
+    expect(within(outfitPreview).queryByRole('button', { name: /Rotate|Rate/ })).not.toBeInTheDocument()
   })
 })

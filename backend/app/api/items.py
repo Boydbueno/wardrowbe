@@ -47,6 +47,7 @@ from app.schemas.item import (
     BulkSelectionRequest,
     BulkUploadResponse,
     BulkUploadResult,
+    FamilyItemResponse,
     ItemCreate,
     ItemExportRequest,
     ItemFilter,
@@ -64,6 +65,7 @@ from app.schemas.item import (
     failure_reason,
 )
 from app.services.export_service import ExportService, ExportTooLargeError
+from app.services.family_service import FamilyService
 from app.services.image_service import ImageService
 from app.services.item_service import ImageJobClaim, ItemService, TagVocabularyError
 from app.utils.auth import get_current_user
@@ -169,7 +171,15 @@ async def list_items(
     search: str | None = None,
     sort_by: str | None = None,
     sort_order: str = "desc",
+    browse_family_member_id: UUID | None = None,
 ) -> ItemListResponse:
+    target_user_id = current_user.id
+    if browse_family_member_id is not None:
+        target_user_id = await FamilyService(db).require_browsable_member(
+            current_user, browse_family_member_id
+        )
+        is_archived = False
+
     color_list = colors.split(",") if colors else None
 
     filters = ItemFilter(
@@ -188,14 +198,15 @@ async def list_items(
 
     item_service = ItemService(db)
     items, total = await item_service.get_list(
-        user_id=current_user.id,
+        user_id=target_user_id,
         filters=filters,
         page=pagination.page,
         page_size=pagination.page_size,
     )
 
+    response_type = FamilyItemResponse if browse_family_member_id is not None else ItemResponse
     return ItemListResponse(
-        items=[ItemResponse.model_validate(item) for item in items],
+        items=[response_type.model_validate(item) for item in items],
         total=total,
         page=pagination.page,
         page_size=pagination.page_size,

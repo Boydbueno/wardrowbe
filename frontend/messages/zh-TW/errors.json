@@ -48,6 +48,7 @@
   "EXPORT_TOO_LARGE": "一次最多可以匯出 {limit} 件單品。",
   "EXPO_PUSH_TOKEN_INVALID": "這不是有效的 Expo 推播權杖。",
   "FAMILY_ADMIN_REQUIRED": "僅家庭管理員可執行此操作",
+  "FAMILY_BROWSING_DISABLED": "家庭瀏覽已關閉。",
   "FAMILY_FEED_DISABLED": "家庭動態已停用。",
   "FAMILY_NOT_FOUND": "找不到家庭",
   "FEEDBACK_NOT_FOUND": "這套穿搭還沒有回饋。",

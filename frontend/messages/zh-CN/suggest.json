@@ -62,6 +62,7 @@
     "title": "{count}套穿搭方案"
   },
   "outfitPreview": {
+    "itemPosition": "第 {current, number} 件，共 {total, number} 件",
     "familyRatings": {
       "average": "（平均 {rating} <star></star>）",
       "noRatings": "还没有家庭评分。",

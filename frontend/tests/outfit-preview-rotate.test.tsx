@@ -18,8 +18,8 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
-function catalog(namespace: string) {
-  return JSON.parse(readFileSync(resolve(__dirname, '..', 'messages', 'en', `${namespace}.json`), 'utf8'));
+function catalog(namespace: string, locale = 'en') {
+  return JSON.parse(readFileSync(resolve(__dirname, '..', 'messages', locale, `${namespace}.json`), 'utf8'));
 }
 const preview = catalog('suggest').outfitPreview;
 
@@ -35,7 +35,8 @@ const NEW = {
 const outfit = {
   id: 'o1',
   occasion: 'casual',
-  scheduled_for: null,
+  scheduled_for: '2026-03-01',
+  status: 'pending',
   reasoning: null,
   highlights: [],
   style_notes: null,
@@ -60,15 +61,17 @@ function decoded(src: string | null) {
   return value.startsWith('/_next/image') ? new URL(value, 'http://local').searchParams.get('url') : value;
 }
 
-function renderPreview() {
+function renderPreview(readOnly = false, locale = 'en') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  const messages = Object.fromEntries(['suggest', 'constants', 'common', 'errors'].map((ns) => [ns, catalog(ns)]));
+  const messages = Object.fromEntries(
+    ['suggest', 'constants', 'common', 'errors', 'history'].map((ns) => [ns, catalog(ns, locale)]),
+  );
   render(
     <QueryClientProvider client={client}>
-      <NextIntlClientProvider locale="en" messages={messages} onError={() => {}}>
-        <OutfitPreviewDialog outfit={outfit} open onClose={() => {}} />
+      <NextIntlClientProvider locale={locale} messages={messages} onError={() => {}}>
+        <OutfitPreviewDialog outfit={outfit} open readOnly={readOnly} onClose={() => {}} />
       </NextIntlClientProvider>
     </QueryClientProvider>,
   );
@@ -93,5 +96,30 @@ describe('rotating an item in the outfit preview', () => {
     expect(photos()).toEqual(expect.arrayContaining([NEW.image_url, NEW.thumbnail_url]));
     expect(photos()).not.toEqual(expect.arrayContaining([OLD.image_url]));
     expect(photos()).not.toEqual(expect.arrayContaining([OLD.thumbnail_url]));
+  });
+});
+
+describe('read-only outfit preview', () => {
+  it('localizes the garment color and item position', () => {
+    renderPreview(true, 'fr');
+
+    expect(screen.getByText('Bleu marine')).toBeInTheDocument();
+    expect(screen.getByText('1 sur 2')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: catalog('suggest', 'fr').outfitPreview.nextItem }));
+    expect(screen.getByText('Noir')).toBeInTheDocument();
+    expect(screen.getByText('2 sur 2')).toBeInTheDocument();
+  });
+
+  it('lets family members browse photos without rotation or owner item links', () => {
+    renderPreview(true);
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: catalog('history').status.pending })).toBeInTheDocument();
+    expect(screen.queryByTitle(preview.rotateLeft)).not.toBeInTheDocument();
+    expect(screen.queryByTitle(preview.rotateRight)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: preview.nextItem }));
+    expect(screen.getAllByAltText('Pants')).toHaveLength(2);
   });
 });

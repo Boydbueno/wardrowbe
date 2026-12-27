@@ -62,6 +62,7 @@
     "title": "{count} options de tenues"
   },
   "outfitPreview": {
+    "itemPosition": "{current, number} sur {total, number}",
     "familyRatings": {
       "average": "({rating} <star></star> en moy.)",
       "noRatings": "Aucune note de la famille pour le moment.",

@@ -62,6 +62,7 @@
     "title": "{count}つのコーデ提案"
   },
   "outfitPreview": {
+    "itemPosition": "全{total, number}件中{current, number}件目",
     "familyRatings": {
       "average": "（平均 {rating} <star></star>）",
       "noRatings": "ファミリーの評価はまだありません。",
