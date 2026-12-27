@@ -215,6 +215,7 @@ export interface PendingInvite {
 export interface Family {
   id: string;
   name: string;
+  family_feed_enabled: boolean;
   invite_code: string;
   members: FamilyMember[];
   pending_invites: PendingInvite[];

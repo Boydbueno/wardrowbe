@@ -6,6 +6,7 @@
   "familyNameExample": "ex. La famille Dupont",
   "familyNamePlaceholder": "Nom de la famille",
   "familyOutfits": {
+    "enableFeed": "Activer le fil familial",
     "description": "Parcourez et notez les tenues des membres de votre famille",
     "openFeed": "Ouvrir le fil familial",
     "title": "Tenues de la famille"

@@ -22,6 +22,7 @@ from app.models.outfit import (
 )
 from app.models.user import User
 from app.schemas.outfit import ALL_SEASON
+from app.services.family_service import FamilyService
 from app.utils.errors import CodedHTTPException
 
 
@@ -317,4 +318,5 @@ class OutfitService:
             raise CodedHTTPException(
                 status.HTTP_403_FORBIDDEN, "MEMBER_NOT_IN_FAMILY", "User is not in your family"
             )
+        await FamilyService(self.db).require_feed_enabled(current_user.family_id)
         return family_member_id

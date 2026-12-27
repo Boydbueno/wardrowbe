@@ -6,6 +6,7 @@
   "familyNameExample": "ör. Yılmaz Ailesi",
   "familyNamePlaceholder": "Aile adı",
   "familyOutfits": {
+    "enableFeed": "Aile akışını etkinleştir",
     "description": "Aile üyelerinin kombinlerine göz at ve puanla",
     "openFeed": "Aile Akışını Aç",
     "title": "Aile Kombinleri"

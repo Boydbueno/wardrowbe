@@ -6,6 +6,7 @@
   "familyNameExample": "e.g., The Smith Family",
   "familyNamePlaceholder": "Family name",
   "familyOutfits": {
+    "enableFeed": "Enable family feed",
     "description": "Browse and rate your family members' outfits",
     "openFeed": "Open Family Feed",
     "title": "Family Outfits"

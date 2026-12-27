@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { Sidebar } from '@/components/sidebar'
 import { MobileSidebar } from '@/components/mobile-sidebar'
 import { MobileNav } from '@/components/mobile-nav'
+import { queryKeys } from '@/lib/hooks/query-keys'
 
 const AI_HREFS = ['/dashboard/suggest', '/dashboard/pairings', '/dashboard/learning']
 
@@ -25,8 +26,11 @@ function featuresResponse(body: Record<string, unknown>) {
   )
 }
 
-function renderNav(nav: () => React.ReactElement) {
+function renderNav(nav: () => React.ReactElement, familyFeedEnabled?: boolean) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  if (familyFeedEnabled !== undefined) {
+    client.setQueryData(queryKeys.family, { family_feed_enabled: familyFeedEnabled })
+  }
   render(<QueryClientProvider client={client}>{nav()}</QueryClientProvider>)
 }
 
@@ -68,5 +72,19 @@ describe.each(Object.entries(NAVS))('AI entries in the %s', (_, nav) => {
     renderNav(nav)
     expect(hrefs()).toContain('/dashboard/outfits')
     expect(hrefs()).not.toContain('/dashboard/suggest')
+  })
+})
+
+
+describe.each([
+  NAVS['desktop sidebar'],
+  NAVS['mobile sidebar'],
+])('Family Feed in the sidebars', (nav) => {
+  it.each([true, false])('reflects whether the family feed is enabled (%s)', (enabled) => {
+    mockFeatures(featuresResponse({}))
+    renderNav(nav, enabled)
+
+    expect(hrefs().includes('/dashboard/family/feed')).toBe(enabled)
+    expect(hrefs()).toContain('/dashboard/family')
   })
 })

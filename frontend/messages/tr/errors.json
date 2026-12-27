@@ -48,6 +48,7 @@
   "EXPORT_TOO_LARGE": "Bir seferde en fazla {limit} parça dışa aktarabilirsin.",
   "EXPO_PUSH_TOKEN_INVALID": "Bu geçerli bir Expo bildirim anahtarı değil.",
   "FAMILY_ADMIN_REQUIRED": "Bu işlemi yalnızca aile yöneticileri yapabilir",
+  "FAMILY_FEED_DISABLED": "Aile akışı devre dışı.",
   "FAMILY_NOT_FOUND": "Aile bulunamadı",
   "FEEDBACK_NOT_FOUND": "Bu kombin için henüz geri bildirim yok.",
   "FORWARD_AUTH_REQUIRED": "Kimlik doğrulama vekil sunucusu üzerinden giriş yap.",

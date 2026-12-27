@@ -48,6 +48,7 @@
   "EXPORT_TOO_LARGE": "一度にエクスポートできるのは{limit}件までです。",
   "EXPO_PUSH_TOKEN_INVALID": "有効な Expo プッシュトークンではありません。",
   "FAMILY_ADMIN_REQUIRED": "この操作はファミリー管理者のみ実行できます",
+  "FAMILY_FEED_DISABLED": "ファミリーフィードは無効です。",
   "FAMILY_NOT_FOUND": "ファミリーが見つかりません",
   "FEEDBACK_NOT_FOUND": "このコーデにはまだフィードバックがありません。",
   "FORWARD_AUTH_REQUIRED": "フォワード認証プロキシ経由でサインインしてください。",

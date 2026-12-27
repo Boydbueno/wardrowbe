@@ -555,10 +555,7 @@ function FamilyFeedCard() {
   const { data: family, isLoading } = useFamily();
   const t = useTranslations('dashboard');
 
-  if (isLoading) return null;
-
-  // Don't show if user has no family
-  if (!family) return null;
+  if (isLoading || !family?.family_feed_enabled) return null;
 
   const memberCount = family.members.length;
 

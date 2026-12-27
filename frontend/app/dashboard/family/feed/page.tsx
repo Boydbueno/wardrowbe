@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Loader2,
   Users,
@@ -220,6 +221,7 @@ function NoFamilyState() {
 }
 
 function FeedContent() {
+  const router = useRouter();
   const t = useTranslations('family');
   const te = useTranslations('errors');
   const { data: family, isLoading: familyLoading } = useFamily();
@@ -238,9 +240,15 @@ function FeedContent() {
   const [selectedMember, setSelectedMember] = useState<string | undefined>(undefined);
   const [previewOutfit, setPreviewOutfit] = useState<Outfit | null>(null);
 
-  // Auto-select first member when family loads
-  const activeMemberId = selectedMember ?? (otherMembers.length > 0 ? otherMembers[0].id : undefined);
+  const feedDisabled = family?.family_feed_enabled === false;
+  const activeMemberId = feedDisabled ? undefined : (selectedMember ?? otherMembers[0]?.id);
   const { data, isLoading } = useFamilyOutfits(activeMemberId);
+
+  useEffect(() => {
+    if (feedDisabled) router.replace('/dashboard/family');
+  }, [feedDisabled, router]);
+
+  if (feedDisabled) return null;
 
   const selectedMemberInfo = otherMembers.find((m) => m.id === activeMemberId);
 

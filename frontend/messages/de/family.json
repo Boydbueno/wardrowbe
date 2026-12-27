@@ -6,6 +6,7 @@
   "familyNameExample": "z. B. Familie Müller",
   "familyNamePlaceholder": "Familienname",
   "familyOutfits": {
+    "enableFeed": "Familien-Feed aktivieren",
     "description": "Durchstöbere und bewerte die Outfits deiner Familienmitglieder",
     "openFeed": "Familien-Feed öffnen",
     "title": "Familien-Outfits"

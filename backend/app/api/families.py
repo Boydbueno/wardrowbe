@@ -81,6 +81,7 @@ async def get_my_family(
         id=family.id,
         name=family.name,
         invite_code=family.invite_code,
+        family_feed_enabled=family.family_feed_enabled,
         members=[
             FamilyMember(
                 id=m.id,
@@ -158,6 +159,7 @@ async def update_family(
         id=family.id,
         name=family.name,
         invite_code=family.invite_code,
+        family_feed_enabled=family.family_feed_enabled,
         members=[
             FamilyMember(
                 id=m.id,

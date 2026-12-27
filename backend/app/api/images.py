@@ -54,7 +54,9 @@ async def get_image(
             family = await family_service.get_by_id(current_user.family_id)
             if family:
                 family_user_ids = [str(m.id) for m in family.members]
-                can_access = user_id in family_user_ids
+                if user_id in family_user_ids:
+                    await family_service.require_feed_enabled(family.id)
+                    can_access = True
 
     if not can_access:
         raise CodedHTTPException(status.HTTP_401_UNAUTHORIZED, "ACCESS_DENIED", "Access denied")
