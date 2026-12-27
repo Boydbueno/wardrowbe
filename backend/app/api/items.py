@@ -1758,7 +1758,7 @@ async def _rewrite_item_image(
         raise CodedHTTPException(
             status.HTTP_409_CONFLICT, "ITEM_BUSY", "Item has a background job in progress"
         )
-    written = await asyncio.to_thread(rewrite, current)
+    written = await ImageService().run_photo_write(lambda: rewrite(current))
     await db.execute(update(ClothingItem).where(ClothingItem.id == item.id).values(**written))
     await commit_image_changes(db, superseded_image_keys(current, written))
     await db.refresh(item, attribute_names=[*written, "updated_at"])
