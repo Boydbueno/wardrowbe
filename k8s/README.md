@@ -270,7 +270,7 @@ keys from `wardrobe-secrets` as `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, an
 `AWS_SESSION_TOKEN`. Restart all three deployments after rotating the Secret.
 
 Keep uploads mounted until the existing photos have been copied and verified.
-[Photo storage configuration](../README.md#photo-storage)
+[Photo storage and cutover guide](../README.md#photo-storage)
 
 ## Troubleshooting
 
