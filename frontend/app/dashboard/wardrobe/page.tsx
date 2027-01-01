@@ -2,8 +2,9 @@
 
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { Plus, Search, Heart, Grid3X3, Loader2, AlertCircle, RefreshCw, Droplets, EyeOff, ArrowUpDown, SlidersHorizontal, X, Download } from 'lucide-react';
+import { Plus, Search, Heart, Grid3X3, Loader2, AlertCircle, RefreshCw, Droplets, EyeOff, ArrowUpDown, SlidersHorizontal, X, Download, Layers } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
@@ -58,6 +59,10 @@ const SORT_LABEL_KEYS = [
   'newestFirst', 'oldestFirst', 'recentlyWorn', 'leastRecentlyWorn',
   'mostWorn', 'leastWorn', 'nameAZ', 'nameZA',
 ] as const;
+
+// The sidebar appears at lg and takes 288px, so an upright tablet has less room for the cards
+// than a phone on its side: fewer columns there keep the item names readable.
+const ITEM_GRID = 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-5 gap-4';
 
 function ItemCard({
   item,
@@ -117,7 +122,7 @@ function ItemCard({
             alt={item.name || typeLabel(item.type)}
             fill
             className="object-contain"
-            sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, (max-width: 1024px) 25vw, 20vw"
+            sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, (max-width: 1279px) 25vw, 20vw"
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-muted text-muted-foreground text-sm">
@@ -259,7 +264,10 @@ function ItemCard({
       <CardContent className="p-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <p className="font-medium text-sm truncate">
+            <p
+              className="font-medium text-sm line-clamp-2 break-words"
+              title={item.name || typeLabel(item.type)}
+            >
               {item.name || typeLabel(item.type)}
             </p>
             <p className="text-xs text-muted-foreground capitalize">
@@ -683,6 +691,11 @@ export default function WardrobePage() {
               >
                 <Download className="h-4 w-4" />
               </Button>
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/dashboard/wardrobe/fabrics" aria-label={t('fabricReview.open')}>
+                  <Layers className="h-4 w-4" />
+                </Link>
+              </Button>
               <Button
                 onClick={() => setAddDialogOpen(true)}
                 size="sm"
@@ -744,6 +757,12 @@ export default function WardrobePage() {
           )}
         </div>
         <div className="hidden sm:flex items-center gap-2">
+          <Button variant="outline" asChild>
+            <Link href="/dashboard/wardrobe/fabrics">
+              <Layers className="mr-2 h-4 w-4" />
+              {t('fabricReview.open')}
+            </Link>
+          </Button>
           <Button variant="outline" onClick={() => setExportDialogOpen(true)}>
             <Download className="mr-2 h-4 w-4" />
             {t('actions.export')}
@@ -910,7 +929,7 @@ export default function WardrobePage() {
           </Button>
         </div>
       ) : isLoading ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+        <div className={ITEM_GRID}>
           {Array.from({ length: 10 }).map((_, i) => (
             <ItemCardSkeleton key={i} />
           ))}
@@ -939,7 +958,7 @@ export default function WardrobePage() {
           <EmptyWardrobe onAddClick={() => setAddDialogOpen(true)} />
         )
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 pb-20">
+        <div className={`${ITEM_GRID} pb-20`}>
           {items.map((item) => {
             // Determine if item is selected based on selection mode
             const isSelected = selection.mode === 'all'

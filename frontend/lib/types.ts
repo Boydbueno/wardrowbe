@@ -12,11 +12,15 @@ export interface ItemTags {
   season: string[];
   formality?: string;
   fit?: string;
+  weight?: string;
+  sleeve?: string;
   logprobs_confidence?: number;
   // User-owned keys. The AI never emits these.
   size?: string;
   care_instructions?: string;
   source_url?: string;
+  // The person checked material, weight and sleeve.
+  fabric_confirmed?: boolean;
   // Tag keys changed by hand. Maintained by the server; "re-analyse and replace" leaves these alone.
   user_edited_keys?: string[];
 }
@@ -29,8 +33,11 @@ export interface Item {
   name?: string;
   brand?: string;
   notes?: string;
-  purchase_date?: string;
-  purchase_price?: number;
+  purchase_date?: string | null;
+  // A decimal string ("12.50"): the API sends money as text so no cents are lost.
+  purchase_price?: string | null;
+  // Bought secondhand, thrifted or vintage.
+  secondhand: boolean;
   favorite: boolean;
   image_path: string;
   thumbnail_path?: string;
@@ -137,6 +144,7 @@ export interface ItemFilter {
   status?: string;
   favorite?: boolean;
   needs_wash?: boolean;
+  fabric_confirmed?: boolean;
   is_archived?: boolean;
   search?: string;
   sort_by?: string;
@@ -153,11 +161,19 @@ export interface StyleProfile {
 }
 
 export interface AIEndpoint {
+  // Assigned by the server on save; ties the edited copy to the stored endpoint and its key.
+  id?: string | null;
   name: string;
   url: string;
-  vision_model: string;
-  text_model: string;
+  // Blank (null) when this server does not host that kind of model, so it is skipped for it.
+  vision_model: string | null;
+  text_model: string | null;
   enabled: boolean;
+  // Write-only: sent only when the user types a new key ('' removes the saved one).
+  api_key?: string;
+  has_api_key?: boolean;
+  // Saved before endpoints had keys of their own, so the server's AI_API_KEY is still sent.
+  uses_server_key?: boolean;
 }
 
 export interface Preferences {
@@ -166,6 +182,8 @@ export interface Preferences {
   style_profile: StyleProfile;
   default_occasion: string;
   temperature_unit: 'celsius' | 'fahrenheit';
+  // ISO 4217 code shown with purchase prices; null shows plain numbers.
+  currency: string | null;
   temperature_sensitivity: 'low' | 'normal' | 'high';
   cold_threshold: number;
   hot_threshold: number;

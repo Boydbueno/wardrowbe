@@ -53,7 +53,7 @@ Self-hosted wardrobe management with AI-powered outfit recommendations. Take pho
 - **Analytics** - See what you wear, what you don't, color distribution
 - **Fully self-hosted** - Your data stays on your hardware
 - **Works with any AI** - OpenAI, Ollama, LocalAI, or any OpenAI-compatible API
-- **9 languages** - English, Chinese (Simplified & Traditional), Korean, Japanese, French, German, Italian, Turkish. Pick one in Settings or let it follow your browser; to add or improve a translation, see [Internationalization](CONTRIBUTING.md#internationalization)
+- **10 languages** - English, Chinese (Simplified & Traditional), Korean, Japanese, French, German, Italian, Turkish, Spanish. Pick one in Settings or let it follow your browser; to add or improve a translation, see [Internationalization](CONTRIBUTING.md#internationalization)
 
 ## Screenshots
 
@@ -179,6 +179,12 @@ fills in suggestions and pairings for you, set `AI_UI_ENABLED=true` on the backe
 to keep that UI; `AI_UI_ENABLED=false` hides it even with internal AI on, while
 uploads are still tagged in the background. It is read at runtime, so no frontend
 rebuild is needed.
+
+On a server you share, `USER_AI_ENDPOINTS_ENABLED=false` keeps everyone on the AI
+provider you configured, and `USER_NOTIFICATION_CHANNELS_ENABLED=false` turns off
+outfit and laundry notifications, because those only go to channels people add
+themselves. Family invite emails are still sent. The web app hides what you turn off,
+and saved endpoints and channels are kept, so they work again when you turn it back on.
 
 </details>
 
@@ -358,6 +364,12 @@ Set the same `REDIS_URL` on the API and both workers. The bundled Compose files 
 
 See [.env.example](.env.example) for all options.
 
+### Photo storage
+
+Item and outfit photos, their display variants, and undo backups are stored on disk under
+`STORAGE_PATH`. The API and both workers must use the same path and shared uploads
+volume. Existing installations can keep that volume and its files when upgrading.
+
 ### Authentication
 
 - **Development Mode** (default): Simple email/name login, no setup required
@@ -404,7 +416,7 @@ An account can sign in through more than one provider. To block a person or unli
 
 ### Notifications
 
-Users add their own channels in the app: **ntfy** push notifications, **Mattermost** webhooks, or **email** (set `SMTP_HOST` and either `SMTP_USER`/`SMTP_PASSWORD` or, for a relay without authentication, `SMTP_FROM_EMAIL` in `.env`).
+Users add their own channels in the app: **ntfy** push notifications, **Mattermost** webhooks, or **email** (set `SMTP_HOST` and either `SMTP_USER`/`SMTP_PASSWORD` or, for a relay without authentication, `SMTP_FROM_EMAIL` in `.env`). Set `USER_NOTIFICATION_CHANNELS_ENABLED=false` to turn channels off for everyone.
 
 ### Weather and location
 

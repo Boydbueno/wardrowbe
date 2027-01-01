@@ -2,7 +2,8 @@ import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -64,6 +65,7 @@ from app.schemas.item import (
     failure_reason,
 )
 from app.services.export_service import ExportService, ExportTooLargeError
+from app.services.grouped_upload import GroupedUpload, GroupPhoto, queue_tagging
 from app.services.image_service import ImageService
 from app.services.item_service import ImageJobClaim, ItemService, TagVocabularyError
 from app.utils.auth import get_current_user
@@ -165,6 +167,7 @@ async def list_items(
     tagging_status: str | None = None,
     favorite: bool | None = None,
     needs_wash: bool | None = None,
+    fabric_confirmed: bool | None = None,
     is_archived: bool = False,
     search: str | None = None,
     sort_by: str | None = None,
@@ -180,6 +183,7 @@ async def list_items(
         tagging_status=tagging_status or None,
         favorite=favorite,
         needs_wash=needs_wash,
+        fabric_confirmed=fabric_confirmed,
         is_archived=is_archived,
         search=search,
         sort_by=sort_by,
@@ -213,6 +217,9 @@ async def create_item(
     name: str | None = Form(None),
     brand: str | None = Form(None),
     notes: str | None = Form(None),
+    purchase_date: date | None = Form(None),
+    purchase_price: Decimal | None = Form(None, ge=0, max_digits=10, decimal_places=2),
+    secondhand: bool = Form(False),
     colors: str | None = Form(None),
     primary_color: str | None = Form(None),
     favorite: bool = Form(False),
@@ -224,6 +231,9 @@ async def create_item(
         name=name,
         brand=brand,
         notes=notes,
+        purchase_date=purchase_date,
+        purchase_price=purchase_price,
+        secondhand=secondhand,
         colors=colors.split(",") if colors else None,
         primary_color=primary_color,
         favorite=favorite,
@@ -285,11 +295,10 @@ async def create_item(
         try:
             redis = await create_pool(get_redis_settings())
             try:
-                full_image_path = str(image_service.get_image_path(image_paths["image_path"]))
                 job = await redis.enqueue_job(
                     "tag_item_image",
                     str(item.id),
-                    full_image_path,
+                    image_paths["image_path"],
                     _queue_name=TAGGING_QUEUE,
                 )
                 item.ai_job_id = job.job_id
@@ -306,6 +315,29 @@ async def create_item(
     return ItemResponse.model_validate(item)
 
 
+def _upload_units(count: int, group_keys: list[str] | None) -> list[list[int]]:
+    """Positions of the files that become one item, in the order of each item's first file."""
+    if group_keys is None:
+        return [[position] for position in range(count)]
+    if len(group_keys) != count:
+        raise CodedHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "UPLOAD_KEYS_MISMATCH",
+            "group_keys must have the same length as images",
+        )
+    units: dict[str | int, list[int]] = {}
+    for position, key in enumerate(group_keys):
+        units.setdefault(key or position, []).append(position)
+    if any(len(unit) > 1 + MAX_ADDITIONAL_IMAGES for unit in units.values()):
+        raise CodedHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "MAX_ADDITIONAL_IMAGES",
+            f"Maximum of {MAX_ADDITIONAL_IMAGES} additional images per item",
+            {"limit": MAX_ADDITIONAL_IMAGES},
+        )
+    return list(units.values())
+
+
 @router.post("/bulk", response_model=BulkUploadResponse, status_code=status.HTTP_201_CREATED)
 async def bulk_create_items(
     db: DbSession,
@@ -318,8 +350,17 @@ async def bulk_create_items(
         "Used by the durable upload queue so a retried chunk cannot create a "
         "duplicate item for a file already accepted.",
     ),
+    group_keys: list[str] | None = Form(
+        None,
+        description="Optional per-file group, same order/length as images. Files sharing a "
+        "non-empty key are photos of one garment and become one item: the first is its main "
+        "photo, the rest its extra photos. A passing failure saves none of them, so the whole group "
+        "can be sent again.",
+    ),
 ) -> BulkUploadResponse:
-    if len(images) > settings.max_bulk_upload_count:
+    units = _upload_units(len(images), group_keys)
+    # A group cannot be sent in parts, so one on its own is accepted whatever the limit.
+    if len(images) > settings.max_bulk_upload_count and len(units) > 1:
         raise CodedHTTPException(
             status.HTTP_400_BAD_REQUEST,
             "BULK_LIMIT_EXCEEDED",
@@ -344,8 +385,8 @@ async def bulk_create_items(
     results: list[BulkUploadResult] = []
     successful = 0
     failed = 0
-    # Captured once: a rollback later in this request (the upload_key conflict
-    # branch) expires every ORM object the session has touched, including
+    # Captured once: a rollback later in this request (an upload_key conflict or
+    # a database error) expires every ORM object the session has touched, including
     # current_user. Accessing current_user.id after that point would trigger a
     # synchronous lazy-reload outside the async context and crash with
     # MissingGreenlet - use this plain value everywhere instead.
@@ -361,7 +402,22 @@ async def bulk_create_items(
             logger.error(f"Failed to connect to Redis for bulk upload: {e}")
 
     try:
-        for idx, upload_file in enumerate(images):
+        grouped = GroupedUpload(db, user_id, auto_tag=do_auto_tag, redis=redis)
+        for unit in units:
+            if len(unit) > 1:
+                group_results = await grouped.create(
+                    [
+                        GroupPhoto(images[idx], upload_keys[idx] if upload_keys else None)
+                        for idx in unit
+                    ]
+                )
+                results.extend(group_results)
+                successful += sum(result.success for result in group_results)
+                failed += sum(not result.success for result in group_results)
+                continue
+
+            idx = unit[0]
+            upload_file = images[idx]
             filename = upload_file.filename or "unknown.jpg"
             upload_key = upload_keys[idx] if upload_keys is not None else None
 
@@ -449,28 +505,11 @@ async def bulk_create_items(
 
                 if not do_auto_tag:
                     item = await item_service.mark_pending(item, set_ready=True)
-                elif redis:
-                    # Commit per item before handing the job over. Batching the
-                    # commit to the end of the loop leaves every row invisible to
-                    # the worker for the whole upload, which strands the batch in
-                    # `processing` whenever the AI is fast enough to win the race.
-                    await db.commit()
-                    try:
-                        full_image_path = str(
-                            image_service.get_image_path(image_paths["image_path"])
-                        )
-                        job = await redis.enqueue_job(
-                            "tag_item_image",
-                            str(item.id),
-                            full_image_path,
-                            _queue_name=TAGGING_QUEUE,
-                        )
-                        item.ai_job_id = job.job_id
-                        await db.commit()
-                        await db.refresh(item, attribute_names=["updated_at"])
-                        logger.info(f"Queued AI tagging for bulk item {item.id}")
-                    except Exception as e:
-                        logger.error(f"Failed to queue AI tagging for {item.id}: {e}")
+                # Commit per item: a later file's rollback would take this row back after
+                # it was reported as saved, and the AI worker only sees committed rows.
+                await db.commit()
+                if do_auto_tag and redis:
+                    await queue_tagging(db, redis, item)
 
                 results.append(
                     BulkUploadResult(
@@ -500,7 +539,7 @@ async def bulk_create_items(
                 # and the files this iteration already wrote need cleanup or every
                 # retry of the same race leaks orphaned images on disk.
                 await db.rollback()
-                image_service.delete_images(image_paths)
+                await asyncio.to_thread(image_service.delete_images, image_paths)
                 existing_by_key = (
                     await item_service.find_by_upload_key(user_id, upload_key)
                     if upload_key is not None
@@ -520,6 +559,8 @@ async def bulk_create_items(
                 successful += 1
             except Exception as e:
                 logger.error(f"Error processing {filename}: {e}")
+                # A database error leaves the session unusable for the files after this one.
+                await db.rollback()
                 results.append(
                     BulkUploadResult(
                         filename=filename,
@@ -533,12 +574,27 @@ async def bulk_create_items(
         if redis:
             await redis.aclose()
 
+    # Each unit added one result per file, so back in file order the client can match them up.
+    positions = [idx for unit in units for idx in unit]
+    by_position = dict(zip(positions, results, strict=True))
     return BulkUploadResponse(
         total=len(images),
         successful=successful,
         failed=failed,
-        results=results,
+        results=[by_position[idx] for idx in range(len(images))],
     )
+
+
+def _delete_item_files(image_service: ImageService, item: ClothingItem) -> None:
+    image_service.delete_images({"original_backup_path": item.original_image_path})
+    for photo in (item, *item.additional_images):
+        image_service.delete_images(
+            {
+                "image_path": photo.image_path,
+                "medium_path": photo.medium_path,
+                "thumbnail_path": photo.thumbnail_path,
+            }
+        )
 
 
 @router.post("/bulk/delete", response_model=BulkDeleteResponse)
@@ -566,15 +622,7 @@ async def bulk_delete_items(
                 failed += 1
                 continue
 
-            image_service.delete_images(
-                {
-                    "image_path": item.image_path,
-                    "medium_path": item.medium_path,
-                    "thumbnail_path": item.thumbnail_path,
-                    "original_backup_path": item.original_image_path,
-                }
-            )
-
+            await asyncio.to_thread(_delete_item_files, image_service, item)
             await item_service.delete(item)
             deleted += 1
         except Exception as e:
@@ -717,15 +765,13 @@ async def bulk_analyze_items(
             "Failed to connect to job queue",
         ) from None
 
-    image_service = ImageService()
     try:
         for item, job_id in to_enqueue:
             try:
-                full_image_path = str(image_service.get_image_path(item.image_path))
                 job = await redis.enqueue_job(
                     "tag_item_image",
                     str(item.id),
-                    full_image_path,
+                    item.image_path,
                     _job_id=job_id,
                     _queue_name=TAGGING_QUEUE,
                 )
@@ -1358,16 +1404,7 @@ async def delete_item(
     if not item:
         raise CodedHTTPException(status.HTTP_404_NOT_FOUND, "ITEM_NOT_FOUND", "Item not found")
 
-    image_service = ImageService()
-    image_service.delete_images(
-        {
-            "image_path": item.image_path,
-            "medium_path": item.medium_path,
-            "thumbnail_path": item.thumbnail_path,
-            "original_backup_path": item.original_image_path,
-        }
-    )
-
+    await asyncio.to_thread(_delete_item_files, ImageService(), item)
     await item_service.delete(item)
 
 
@@ -1578,7 +1615,6 @@ async def trigger_ai_analysis(
         await db.commit()
         return {"status": "deferred", "reason": "vision disabled"}
 
-    image_service = ImageService()
     # Only sent when replacing, so a plain re-analysis enqueues exactly what it always did.
     job_options = {"replace": True} if replace else {}
 
@@ -1613,11 +1649,10 @@ async def trigger_ai_analysis(
         try:
             redis = await create_pool(get_redis_settings())
             try:
-                full_image_path = str(image_service.get_image_path(image_path))
                 enqueued = await redis.enqueue_job(
                     "tag_item_image",
                     str(item_id),
-                    full_image_path,
+                    image_path,
                     _job_id=job_id,
                     _queue_name=TAGGING_QUEUE,
                     **job_options,
@@ -1646,11 +1681,10 @@ async def trigger_ai_analysis(
 
         redis = await create_pool(get_redis_settings())
         try:
-            full_image_path = str(image_service.get_image_path(item.image_path))
             job = await redis.enqueue_job(
                 "tag_item_image",
                 str(item.id),
-                full_image_path,
+                item.image_path,
                 _queue_name=TAGGING_QUEUE,
                 **job_options,
             )
@@ -1754,10 +1788,10 @@ async def _rewrite_item_image(
         raise CodedHTTPException(
             status.HTTP_409_CONFLICT, "ITEM_BUSY", "Item has a background job in progress"
         )
-    written = await asyncio.to_thread(rewrite, current)
+    written = await ImageService().run_photo_write(lambda: rewrite(current))
     await db.execute(update(ClothingItem).where(ClothingItem.id == item.id).values(**written))
     await db.commit()
-    ImageService().delete_superseded(current, written)
+    await asyncio.to_thread(ImageService().delete_superseded, current, written)
     await db.refresh(item, attribute_names=[*written, "updated_at"])
 
 
@@ -1953,7 +1987,7 @@ async def replace_item_image(
 
     # Old files are removed only after the new paths are committed, so a failed
     # commit cannot leave the item pointing at deleted files
-    image_service.delete_images(old_paths)
+    await asyncio.to_thread(image_service.delete_images, old_paths)
 
     return ItemResponse.model_validate(item)
 
@@ -2042,12 +2076,13 @@ async def delete_item_image(
 
     # Delete image files
     image_service_inst = ImageService()
-    image_service_inst.delete_images(
+    await asyncio.to_thread(
+        image_service_inst.delete_images,
         {
             "image_path": item_image.image_path,
             "medium_path": item_image.medium_path,
             "thumbnail_path": item_image.thumbnail_path,
-        }
+        },
     )
 
     await db.delete(item_image)

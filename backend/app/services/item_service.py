@@ -18,13 +18,16 @@ from app.models.item import (
 )
 from app.schemas.item import (
     DEFAULT_WASH_INTERVALS,
+    FABRIC_TAG_KEYS,
     USER_TAG_KEYS,
     ItemCreate,
     ItemFilter,
     ItemFilterFields,
     ItemUpdate,
 )
+from app.services.item_search import search_clauses
 from app.utils.errors import Coded
+from app.utils.garment_vocabulary import FABRIC_TYPES
 from app.utils.tag_validation import normalize_tag_edits
 from app.workers.queues import IMAGE_PROCESSING_KINDS
 
@@ -162,16 +165,16 @@ class ItemService:
             clauses.append(ClothingItem.colors.overlap(filters.colors))
         if filters.needs_wash is not None:
             clauses.append(ClothingItem.needs_wash == filters.needs_wash)
+        if filters.fabric_confirmed is not None:
+            confirmed = ClothingItem.tags["fabric_confirmed"].as_boolean().is_(True)
+            if filters.fabric_confirmed:
+                clauses.append(confirmed)
+            else:
+                # The items still to check: a shoe or a bag has no fabric weight to vouch for.
+                clauses.append(confirmed.is_not(True))
+                clauses.append(ClothingItem.type.in_(FABRIC_TYPES))
         if filters.search:
-            search_term = f"%{filters.search}%"
-            clauses.append(
-                or_(
-                    ClothingItem.name.ilike(search_term),
-                    ClothingItem.brand.ilike(search_term),
-                    ClothingItem.type.ilike(search_term),
-                    ClothingItem.notes.ilike(search_term),
-                )
-            )
+            clauses.extend(search_clauses(filters.search))
 
         return clauses
 
@@ -248,15 +251,18 @@ class ItemService:
         image_hash: str,
         threshold: int = 8,
     ) -> ClothingItem | None:
-        # For exact duplicate detection (same hash)
+        # For exact duplicate detection (same hash). An archived copy that is restored can leave
+        # two items with the hash, and either one answers the question.
         result = await self.db.execute(
-            select(ClothingItem).where(
+            select(ClothingItem)
+            .where(
                 and_(
                     ClothingItem.user_id == user_id,
                     ClothingItem.image_hash == image_hash,
                     ClothingItem.is_archived.is_(False),
                 )
             )
+            .limit(1)
         )
         return result.scalar_one_or_none()
 
@@ -311,6 +317,7 @@ class ItemService:
             notes=item_data.notes,
             purchase_date=item_data.purchase_date,
             purchase_price=item_data.purchase_price,
+            secondhand=item_data.secondhand,
             favorite=item_data.favorite,
         )
 
@@ -321,6 +328,9 @@ class ItemService:
 
     async def update(self, item: ClothingItem, item_data: ItemUpdate) -> ClothingItem:
         update_data = item_data.model_dump(exclude_unset=True)
+        # A NOT NULL flag: null from a client means "no change", not "clear".
+        if update_data.get("secondhand", False) is None:
+            del update_data["secondhand"]
 
         # A null (or empty) tags object means "no change". Clearing one tag is a null
         # *inside* the object; writing None for the whole thing would wipe every tag, the
@@ -387,6 +397,10 @@ class ItemService:
                 for key, val in incoming.items()
                 if key not in USER_TAG_KEYS and existing.get(key) != val
             ]
+            # Agreeing with the AI's answer changes nothing, yet it must survive a re-analysis
+            # just as a correction does, and so must a fabric left empty on purpose.
+            if incoming.get("fabric_confirmed"):
+                edited += [key for key in FABRIC_TAG_KEYS if key not in edited]
             if not client_sent_colors:
                 edited = [key for key in edited if key != "colors"]
             unlocked = _handed_back_to_the_ai(update_data, incoming, edited)

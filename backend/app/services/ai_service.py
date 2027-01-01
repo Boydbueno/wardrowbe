@@ -5,8 +5,7 @@ import json
 import logging
 import math
 import re
-from collections.abc import Sequence
-from pathlib import Path
+from collections.abc import Callable, Sequence
 from typing import Literal
 
 import httpx
@@ -15,16 +14,22 @@ from pydantic import BaseModel
 
 from app.config import get_settings
 from app.services.garment_detector import DETECTION_EXAMPLE, DetectedGarment, parse_detection
+from app.services.photo_grouping import parse_groups
+from app.utils.ai_endpoints import endpoint_api_key
 from app.utils.errors import Coded
 from app.utils.garment_vocabulary import (
     COLORS,
+    FABRIC_TYPES,
     FITS,
     FORMALITY,
+    MATERIAL_WEIGHTS,
     MATERIALS,
     PATTERNS,
     SEASONS,
+    SLEEVES,
     STYLES,
     TYPES,
+    WEIGHTS,
     normalize_color,
     render_tagging_prompt,
 )
@@ -53,6 +58,7 @@ class TextGenerationResult(BaseModel):
     content: str
     model: str
     endpoint: str
+    truncated: bool = False
 
 
 class ClothingTags(BaseModel):
@@ -66,6 +72,8 @@ class ClothingTags(BaseModel):
     formality: str | None = None
     season: list[str] = []
     fit: str | None = None
+    weight: str | None = None
+    sleeve: str | None = None
     confidence: float = 0.0
     logprobs_confidence: float | None = None
     description: str | None = None
@@ -88,6 +96,8 @@ class ClothingTags(BaseModel):
             or self.style
             or self.season
             or self.fit
+            or self.weight
+            or self.sleeve
         )
 
 
@@ -95,6 +105,7 @@ TAGGING_PROMPT = render_tagging_prompt(load_prompt("clothing_analysis"))
 DESCRIPTION_PROMPT = load_prompt("clothing_description")
 # Appended to both analysis prompts when an item has extra photos (back, fabric, label).
 MULTI_VIEW_PROMPT = load_prompt("multi_view")
+GROUPING_PROMPT = load_prompt("photo_grouping")
 DETECTION_PROMPT = render_tagging_prompt(load_prompt("garment_detection")).replace(
     "<<EXAMPLE>>", json.dumps(DETECTION_EXAMPLE)
 )
@@ -109,6 +120,8 @@ VALID_PATTERNS = set(PATTERNS)
 VALID_MATERIALS = set(MATERIALS)
 VALID_FORMALITY = set(FORMALITY)
 VALID_FIT = set(FITS)
+VALID_WEIGHTS = set(WEIGHTS)
+VALID_SLEEVES = set(SLEEVES)
 VALID_STYLES = set(STYLES)
 VALID_SEASONS = set(SEASONS)
 
@@ -341,16 +354,20 @@ class AIEndpointConfig:
     def __init__(
         self,
         url: str,
-        vision_model: str = "moondream",
-        text_model: str = "phi3:mini",
+        vision_model: str | None = "moondream",
+        text_model: str | None = "phi3:mini",
         name: str = "default",
         enabled: bool = True,
+        api_key: str | None = None,
     ):
         self.url = url
+        # None when the endpoint does not serve that kind of request, so a server hosting only a
+        # vision model is skipped for text generation and vice versa.
         self.vision_model = vision_model
         self.text_model = text_model
         self.name = name
         self.enabled = enabled
+        self.api_key = api_key
 
 
 class AIService:
@@ -362,7 +379,8 @@ class AIService:
 
         Args:
             endpoints: List of endpoint configs from user preferences.
-                      If None or empty, uses default from settings.
+                      If None, empty or switched off by the operator
+                      (user_ai_endpoints_enabled), uses default from settings.
 
         Raises:
             AIDisabledError: backstop when internal AI is disabled; call sites
@@ -377,18 +395,20 @@ class AIService:
         # Build endpoint list
         self._endpoints: list[AIEndpointConfig] = []
 
-        if endpoints:
+        if endpoints and self.settings.user_ai_endpoints_enabled:
             for ep in endpoints:
                 if ep.get("enabled", True):
                     self._endpoints.append(
                         AIEndpointConfig(
                             url=ep["url"],
-                            vision_model=ep.get("vision_model", "moondream"),
-                            text_model=ep.get("text_model", "phi3:mini"),
+                            vision_model=ep.get("vision_model", "moondream") or None,
+                            text_model=ep.get("text_model", "phi3:mini") or None,
                             name=ep.get("name", "custom"),
                             enabled=True,
+                            api_key=endpoint_api_key(ep, self.api_key),
                         )
                     )
+            logger.info("Using %d custom AI endpoints", len(self._endpoints))
 
         # Always add default endpoint as fallback (even if user has custom endpoints)
         # This ensures we can fall back to in-house Ollama if user endpoints are unreachable
@@ -398,6 +418,7 @@ class AIService:
                 vision_model=self.settings.ai_vision_model,
                 text_model=self.settings.ai_text_model,
                 name="default",
+                api_key=self.api_key,
             )
         )
 
@@ -409,19 +430,20 @@ class AIService:
         self.vision_model = self._endpoints[0].vision_model
         self.text_model = self._endpoints[0].text_model
 
-    def _get_headers(self) -> dict:
-        """Get headers for AI API requests, including auth if configured."""
+    @staticmethod
+    def _get_headers(endpoint: AIEndpointConfig) -> dict:
+        """Headers for a request to this endpoint, with its own key when it has one."""
         headers = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
+        if endpoint.api_key:
+            headers["Authorization"] = f"Bearer {endpoint.api_key}"
         return headers
 
-    def _preprocess_image(self, image_path: str | Path, max_size: int = MAIN_PHOTO_MAX_PX) -> str:
+    def _preprocess_image(self, image_data: bytes, max_size: int = MAIN_PHOTO_MAX_PX) -> str:
         """
         Preprocess image for AI analysis.
         Returns base64-encoded JPEG string.
         """
-        with Image.open(image_path) as img:
+        with Image.open(io.BytesIO(image_data)) as img:
             # Convert to RGB if necessary
             if img.mode != "RGB":
                 img = img.convert("RGB")
@@ -520,6 +542,13 @@ class AIService:
         tags.style = validate_list(data.get("style", []), VALID_STYLES)
         tags.season = validate_list(data.get("season", []), VALID_SEASONS)
         tags.fit = validate_value(data.get("fit"), VALID_FIT)
+        tags.weight = validate_value(data.get("weight"), VALID_WEIGHTS)
+        if tags.type not in FABRIC_TYPES:
+            # The weight of a tie, a bag or a shoe says nothing about the season it suits.
+            tags.weight = None
+        elif tags.weight is None:
+            tags.weight = MATERIAL_WEIGHTS.get(tags.material or "")
+        tags.sleeve = validate_value(data.get("sleeve"), VALID_SLEEVES)
         tags.confidence = compute_tag_completeness(tags)
 
         logger.info(
@@ -541,8 +570,10 @@ class AIService:
         every_endpoint_repeats = True
 
         for endpoint in self._endpoints:
-            logger.info(f"Trying AI endpoint for {task_name}: {endpoint.name}")
             model = endpoint.vision_model if use_vision_model else endpoint.text_model
+            if not model:
+                continue
+            logger.info(f"Trying AI endpoint for {task_name}: {endpoint.name}")
             use_logprobs = request_logprobs
             token_limit_param = "max_tokens"
             use_reasoning_effort = bool(self.settings.ai_reasoning_effort)
@@ -575,7 +606,7 @@ class AIService:
 
                         response = await client.post(
                             f"{endpoint.url}/chat/completions",
-                            headers=self._get_headers(),
+                            headers=self._get_headers(endpoint),
                             json=request_body,
                         )
                         response.raise_for_status()
@@ -736,34 +767,34 @@ class AIService:
             last_error.retryable = True
         return None, last_error, None
 
-    def _preprocess_extra_images(self, image_paths: Sequence[str | Path]) -> list[str]:
+    def _preprocess_extra_images(self, photos: Sequence[Callable[[], bytes]]) -> list[str]:
         images = []
-        for path in image_paths:
+        for read_photo in photos:
             try:
-                images.append(self._preprocess_image(path, EXTRA_PHOTO_MAX_PX))
+                images.append(self._preprocess_image(read_photo(), EXTRA_PHOTO_MAX_PX))
             except Exception as e:
                 # The extra photos only add detail, so one that cannot be read must not
                 # cost the item its analysis.
-                logger.warning(f"Leaving out an unreadable extra photo {path}: {e}")
+                logger.warning(f"Leaving out an unreadable extra photo: {e}")
         return images
 
     async def analyze_image(
         self,
-        image_path: str | Path,
+        read_image: Callable[[], bytes],
         *,
         locale: str,
-        extra_image_paths: Sequence[str | Path] = (),
+        extra_images: Sequence[Callable[[], bytes]] = (),
     ) -> ClothingTags:
-        # PIL preprocessing is CPU-bound and synchronous; run off the event loop so
-        # concurrent tagging jobs don't stall each other's in-flight HTTP reads.
-        main_image = await asyncio.to_thread(self._preprocess_image, image_path)
-        extra_images = await asyncio.to_thread(self._preprocess_extra_images, extra_image_paths)
+        # Read and resize one photo at a time off the event loop. Only the
+        # resized encodings need to survive until the model has answered.
+        main_image = await asyncio.to_thread(lambda: self._preprocess_image(read_image()))
+        processed_extras = await asyncio.to_thread(self._preprocess_extra_images, extra_images)
 
         messages_tags, single_image_tags = _analysis_messages(
-            TAGGING_PROMPT, main_image, extra_images
+            TAGGING_PROMPT, main_image, processed_extras
         )
         messages_desc, single_image_desc = _analysis_messages(
-            DESCRIPTION_PROMPT.format(language=language_name(locale)), main_image, extra_images
+            DESCRIPTION_PROMPT.format(language=language_name(locale)), main_image, processed_extras
         )
 
         tags = ClothingTags()
@@ -816,13 +847,13 @@ class AIService:
 
         return tags
 
-    async def detect_garments(self, image_path: str | Path) -> list[DetectedGarment]:
+    async def detect_garments(self, image_data: bytes) -> list[DetectedGarment]:
         """Ask the vision model where each garment in the photo is. Writes nothing.
 
         Returns no garments when the model finds none or answers with something unreadable;
         raises when no endpoint could be reached at all, so a caller can tell the two apart.
         """
-        image_base64 = await asyncio.to_thread(self._preprocess_image, image_path)
+        image_base64 = await asyncio.to_thread(self._preprocess_image, image_data)
         messages = [
             {"role": "system", "content": DETECTION_PROMPT},
             {
@@ -840,6 +871,43 @@ class AIService:
             raise error or AIUnusableResponseError("AI returned nothing usable")
         return parse_detection(content)
 
+    async def group_photos(self, photos: Sequence[bytes | None]) -> list[list[int]]:
+        """Positions of the photos that show the same garment, one list per garment with its main
+        photo first. A photo that is None or cannot be read is a group of its own.
+
+        Raises when no endpoint could be reached or the answer was unreadable.
+        """
+        readable: list[tuple[int, str]] = []
+        for position, photo in enumerate(photos):
+            if photo is None:
+                continue
+            try:
+                encoded = await asyncio.to_thread(self._preprocess_image, photo)
+            except Exception as e:
+                logger.warning(f"Leaving photo {position + 1} out of the grouping: {e}")
+                continue
+            readable.append((position, encoded))
+        if len(readable) < 2:
+            return [[position] for position in range(len(photos))]
+
+        parts: list[dict] = []
+        for number, (_, encoded) in enumerate(readable, start=1):
+            parts += [{"type": "text", "text": f"Photo {number}:"}, _image_part(encoded)]
+        content, error, _ = await self._call_with_fallback(
+            [{"role": "system", "content": GROUPING_PROMPT}, {"role": "user", "content": parts}],
+            "photo grouping",
+        )
+        if content is None:
+            raise error or AIUnusableResponseError("AI returned nothing usable")
+        groups = parse_groups(content, len(readable))
+        if groups is None:
+            raise AIUnusableResponseError(f"AI returned no photo groups: {content[:200]}")
+
+        found = [[readable[index][0] for index in group] for group in groups]
+        sent = {position for position, _ in readable}
+        alone = [[position] for position in range(len(photos)) if position not in sent]
+        return sorted(found + alone, key=min)
+
     async def check_health(self) -> dict:
         """Check health of all configured AI endpoints."""
         endpoints_health = []
@@ -849,7 +917,7 @@ class AIService:
                 async with httpx.AsyncClient(timeout=5, follow_redirects=True) as client:
                     # Try OpenAI-compatible /v1/models endpoint first
                     response = await client.get(
-                        f"{endpoint.url}/models", headers=self._get_headers()
+                        f"{endpoint.url}/models", headers=self._get_headers(endpoint)
                     )
                     if response.status_code == 200:
                         data = response.json()
@@ -869,7 +937,10 @@ class AIService:
                         continue
 
                     # Fallback: Try Ollama-specific endpoint
-                    response = await client.get(endpoint.url.replace("/v1", "/api/tags"))
+                    response = await client.get(
+                        endpoint.url.replace("/v1", "/api/tags"),
+                        headers=self._get_headers(endpoint),
+                    )
                     if response.status_code == 200:
                         models = response.json().get("models", [])
                         model_names = [m.get("name", "") for m in models]
@@ -923,6 +994,8 @@ class AIService:
         last_error = None
 
         for endpoint in self._endpoints:
+            if not endpoint.text_model:
+                continue
             logger.info(f"Trying text generation via {endpoint.name}")
 
             token_limit_param = "max_tokens"
@@ -945,7 +1018,7 @@ class AIService:
 
                         response = await client.post(
                             f"{endpoint.url}/chat/completions",
-                            headers=self._get_headers(),
+                            headers=self._get_headers(endpoint),
                             json=request_body,
                         )
                         response.raise_for_status()
@@ -1008,6 +1081,7 @@ class AIService:
                                 content=content,
                                 model=used_model,
                                 endpoint=endpoint.name,
+                                truncated=choice.get("finish_reason") == "length",
                             )
                         return content
 
